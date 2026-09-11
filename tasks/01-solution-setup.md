@@ -1,7 +1,7 @@
 ---
 id: 1
 title: Solution and project setup
-status: todo
+status: done
 depends: []
 ---
 
