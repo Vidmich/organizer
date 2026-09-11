@@ -632,6 +632,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private void Open(ItemRowVm? row)
     {
         row ??= _selected.FirstOrDefault();
+        _owner.RequestContentFocus();
         if (row is not null && !_owner.SelectPath(row.Path))
         {
             _owner.ShowMessage(InfoBarSeverity.Warning, "Item not found", $"{row.Path} is no longer in the tree. Press F5 to reload.");

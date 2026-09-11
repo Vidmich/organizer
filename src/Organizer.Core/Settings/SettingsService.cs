@@ -206,6 +206,7 @@ public sealed class SettingsService : ISettingsService, IDisposable
 
         settings.StartMinimized = doc.StartMinimized ?? settings.StartMinimized;
         settings.MinimizeToTray = doc.MinimizeToTray ?? settings.MinimizeToTray;
+        settings.Autosave = doc.Autosave ?? settings.Autosave;
 
         if (doc.Window is not null)
         {

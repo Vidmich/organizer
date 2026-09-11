@@ -27,6 +27,18 @@ public static class ShellLauncher
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    /// <summary>Opens a web or mail link in the default browser / mail client. Other schemes are refused.</summary>
+    public static void OpenUrl(Uri url)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        if (url.Scheme is not ("http" or "https" or "mailto"))
+        {
+            throw new ArgumentException($"Links of type '{url.Scheme}:' are not opened.", nameof(url));
+        }
+
+        Process.Start(new ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true });
+    }
+
     public static void CopyText(string text)
     {
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };

@@ -32,6 +32,7 @@ A configuration page where the user controls theme, MCP server, data path and st
      ```
 4. **Startup & tray**
    - Start minimized to tray; Minimize to tray on close; (optional) Run at Windows startup (registry `HKCU\...\Run`).
+   - Editor: **Autosave** toggle (`AppSettings.Autosave`, added in task 08; the editor's "⋯" menu toggles the same setting).
 5. **About**
    - Version, link to data folder layout doc, logs folder.
 

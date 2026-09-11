@@ -2,6 +2,16 @@ using Organizer.Core.Model;
 
 namespace Organizer.App.Services;
 
+/// <summary>Implemented by pages that may refuse to be left (unsaved changes).</summary>
+public interface INavigationGuard
+{
+    /// <summary>Called before the page is navigated away from or the window closes. Returns false to stay.</summary>
+    Task<bool> ConfirmLeaveAsync();
+
+    /// <summary>True when the page already shows <paramref name="target"/> (possibly a reloaded instance of it).</summary>
+    bool IsShowing(object target);
+}
+
 /// <summary>Drives the content frame on the right of the tree.</summary>
 public interface INavigationService
 {
@@ -19,4 +29,13 @@ public interface INavigationService
 
     /// <summary>The model object the current page shows (an <see cref="ItemList"/>, an <see cref="Item"/>, ...), or null.</summary>
     object? CurrentTarget { get; }
+
+    /// <summary>
+    /// True when the current page already shows <paramref name="target"/>. Items count as the same
+    /// when they have the same list folder and id, so a reloaded instance does not cause a new navigation.
+    /// </summary>
+    bool IsCurrent(object? target);
+
+    /// <summary>Gives the current page (an <see cref="INavigationGuard"/>) the chance to save or veto. True when leaving is fine.</summary>
+    Task<bool> ConfirmLeaveAsync();
 }

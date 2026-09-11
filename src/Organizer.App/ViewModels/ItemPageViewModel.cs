@@ -1,0 +1,1019 @@
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.Logging;
+using Microsoft.UI.Xaml.Controls;
+using Organizer.App.Services;
+using Organizer.Core.Markdown;
+using Organizer.Core.Model;
+using Organizer.Core.Settings;
+using Organizer.Core.Storage;
+
+namespace Organizer.App.ViewModels;
+
+/// <summary>How the body area of the editor is laid out.</summary>
+public enum EditorViewMode
+{
+    Edit,
+    Split,
+    Preview,
+}
+
+/// <summary>Entry of the milestone drop-down; <see cref="Task"/> is null for "None".</summary>
+public sealed class MilestoneOption
+{
+    public MilestoneOption(TaskItem? task)
+    {
+        Task = task;
+        Text = task is null ? "None" : task.Title.Length == 0 ? $"#{task.Id}" : task.Title;
+    }
+
+    public TaskItem? Task { get; }
+
+    public string Text { get; }
+
+    public int? Id => Task?.Id;
+
+    public override string ToString() => Text;
+}
+
+/// <summary>
+/// View model of <see cref="Views.ItemPage"/>: an editable copy of one <see cref="Item"/>'s fields,
+/// dirty tracking, save / autosave, the debounced Markdown preview, and the reaction to changes
+/// that reach the item from elsewhere (tree rename, MCP, another program editing the file).
+/// Disposed when the page is navigated away from.
+/// </summary>
+public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
+{
+    private const int PreviewDelayMs = 250;
+    private const int AutosaveDelayMs = 2000;
+
+    /// <summary>Edit / Split / Preview is remembered for the session.</summary>
+    private static EditorViewMode _lastViewMode = EditorViewMode.Split;
+
+    private readonly MainViewModel _owner;
+    private readonly ISettingsService _settings;
+    private readonly IDialogService _dialogs;
+    private readonly IUiDispatcher _dispatcher;
+    private readonly ILogger<ItemPageViewModel> _logger;
+    private readonly IOrganizerRepository? _repository;
+    private CancellationTokenSource? _previewCts;
+    private CancellationTokenSource? _autosaveCts;
+    private Item? _replacement;
+    private string _projectName = "";
+    private string _listName = "";
+    private string _listPath = "";
+    private bool _loading;
+    private bool _saving;
+    private bool _previewStale;
+    private bool _syncingSettings;
+    private bool _disposed;
+
+    public ItemPageViewModel(
+        Item item,
+        MainViewModel owner,
+        IWorkspaceService workspace,
+        ISettingsService settings,
+        IDialogService dialogs,
+        IUiDispatcher dispatcher,
+        ILogger<ItemPageViewModel> logger)
+    {
+        Model = item ?? throw new ArgumentNullException(nameof(item));
+        _owner = owner;
+        _settings = settings;
+        _dialogs = dialogs;
+        _dispatcher = dispatcher;
+        _logger = logger;
+        _repository = workspace.Repository;
+
+        Labels.CollectionChanged += OnChipsChanged;
+        Tags.CollectionChanged += OnChipsChanged;
+
+        ViewMode = _lastViewMode;
+        Autosave = settings.Current.Autosave;
+        LoadFromModel();
+
+        if (_repository is not null)
+        {
+            _repository.Changed += OnRepositoryChanged;
+        }
+
+        _settings.Changed += OnSettingsChanged;
+    }
+
+    // ----- identity -----------------------------------------------------------------------------
+
+    /// <summary>The item being edited. Replaced by <see cref="Rebind"/> after an external reload.</summary>
+    public Item Model { get; private set; }
+
+    public bool IsIssue => Model is Issue;
+
+    public bool IsTask => Model is TaskItem;
+
+    public bool IsNote => Model is Note;
+
+    public string TypeName => Model switch
+    {
+        Issue => "Issue",
+        TaskItem => "Task",
+        _ => "Note",
+    };
+
+    public string Noun => TypeName.ToLowerInvariant();
+
+    public IReadOnlyList<StatusOption> Statuses => ListOptions.Statuses;
+
+    public IReadOnlyList<PriorityOption> Priorities => ListOptions.Priorities;
+
+    /// <summary>Folder the preview resolves relative links and images against (the list folder, remembered across a delete).</summary>
+    public string BaseFolder => _listPath;
+
+    /// <summary><c>organizer://Project/List/12</c>.</summary>
+    public string Link => Model.List is null
+        ? ""
+        : $"organizer://{Uri.EscapeDataString(Model.List.Project.Name)}/{Uri.EscapeDataString(Model.List.Name)}/{Model.Id}";
+
+    // ----- header -------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    public partial string Glyph { get; set; } = "";
+
+    /// <summary>"Project / List · #12".</summary>
+    [ObservableProperty]
+    public partial string Breadcrumb { get; set; } = "";
+
+    // ----- editable fields ----------------------------------------------------------------------
+
+    [ObservableProperty]
+    public partial string Title { get; set; } = "";
+
+    /// <summary>Editor text as the TextBox delivers it (<c>\r</c> line breaks); normalised on compare and save.</summary>
+    [ObservableProperty]
+    public partial string Body { get; set; } = "";
+
+    [ObservableProperty]
+    public partial StatusOption Status { get; set; } = ListOptions.Statuses[0];
+
+    [ObservableProperty]
+    public partial PriorityOption Priority { get; set; } = ListOptions.ForPriority(Core.Model.Priority.Medium);
+
+    public ObservableCollection<string> Labels { get; } = [];
+
+    public ObservableCollection<string> Tags { get; } = [];
+
+    [ObservableProperty]
+    public partial bool Done { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasDue))]
+    public partial DateTimeOffset? Due { get; set; }
+
+    public bool HasDue => Due is not null;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowsMilestonePicker))]
+    public partial bool IsMilestone { get; set; }
+
+    /// <summary>Tasks pick a milestone; milestones themselves cannot be nested.</summary>
+    public bool ShowsMilestonePicker => IsTask && !IsMilestone;
+
+    public ObservableCollection<MilestoneOption> MilestoneOptions { get; } = [];
+
+    [ObservableProperty]
+    public partial MilestoneOption? Milestone { get; set; }
+
+    // ----- read-only info -----------------------------------------------------------------------
+
+    [ObservableProperty]
+    public partial string CreatedText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string UpdatedText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string FilePath { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string FileName { get; set; } = "";
+
+    // ----- state --------------------------------------------------------------------------------
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool IsDirty { get; set; }
+
+    /// <summary>The item no longer exists on disk; nothing can be saved any more.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditable))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    public partial bool IsDeleted { get; set; }
+
+    public bool IsEditable => !IsDeleted;
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    public partial bool IsSaving { get; set; }
+
+    /// <summary>The item changed on disk or elsewhere in the app while the editor had unsaved changes.</summary>
+    [ObservableProperty]
+    public partial bool HasExternalChange { get; set; }
+
+    [ObservableProperty]
+    public partial string ExternalChangeText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string DeletedText { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ViewModeIndex))]
+    [NotifyPropertyChangedFor(nameof(IsEditorVisible))]
+    [NotifyPropertyChangedFor(nameof(IsPreviewVisible))]
+    [NotifyPropertyChangedFor(nameof(IsSplit))]
+    public partial EditorViewMode ViewMode { get; set; }
+
+    /// <summary>Two-way bound to the Edit | Split | Preview segmented control.</summary>
+    public int ViewModeIndex
+    {
+        get => (int)ViewMode;
+        set
+        {
+            if (value is >= 0 and <= 2)
+            {
+                ViewMode = (EditorViewMode)value;
+            }
+        }
+    }
+
+    public bool IsEditorVisible => ViewMode != EditorViewMode.Preview;
+
+    public bool IsPreviewVisible => ViewMode != EditorViewMode.Edit;
+
+    public bool IsSplit => ViewMode == EditorViewMode.Split;
+
+    [ObservableProperty]
+    public partial string PreviewHtml { get; set; } = "";
+
+    /// <summary>Mirrors <see cref="AppSettings.Autosave"/>; toggling it here saves the setting.</summary>
+    [ObservableProperty]
+    public partial bool Autosave { get; set; }
+
+    public bool CanSave => IsDirty && !IsDeleted && !IsSaving;
+
+    /// <summary>Raised when the page should put the caret into the body editor.</summary>
+    public event EventHandler? EditorFocusRequested;
+
+    // ----- loading ------------------------------------------------------------------------------
+
+    /// <summary>Copies every field from <see cref="Model"/> into the editor and clears the dirty state.</summary>
+    private void LoadFromModel()
+    {
+        _loading = true;
+        try
+        {
+            Title = Model.Title;
+            Body = Model.Body;
+            ReplaceAll(Tags, Model.Tags);
+            switch (Model)
+            {
+                case Issue issue:
+                    Status = ListOptions.ForStatus(issue.Status);
+                    Priority = ListOptions.ForPriority(issue.Priority);
+                    ReplaceAll(Labels, issue.Labels);
+                    break;
+                case TaskItem task:
+                    Done = task.Done;
+                    Due = ToDateTimeOffset(task.Due);
+                    Priority = ListOptions.ForPriority(task.Priority);
+                    IsMilestone = task.IsMilestone;
+                    RebuildMilestoneOptions(task.ParentId);
+                    break;
+            }
+
+            RefreshInfo();
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        CancelAutosave();
+        IsDirty = false;
+        UpdateTitleBar();
+        RenderPreviewNow();
+    }
+
+    /// <summary>Re-reads the parts that the store owns (timestamps, path, glyph, breadcrumb).</summary>
+    private void RefreshInfo()
+    {
+        if (Model.List is { } list)
+        {
+            // Remembered so the item can be found again after it was detached (deleted, reloaded).
+            _projectName = list.Project.Name;
+            _listName = list.Name;
+            _listPath = list.Path;
+        }
+
+        Glyph = TreeGlyphs.ForItem(Model);
+        Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{Model.List.Project.Name} / {Model.List.Name} · #{Model.Id}";
+        CreatedText = $"Created {ListOptions.Relative(Model.Created)} ({ListOptions.Exact(Model.Created)})";
+        UpdatedText = $"Updated {ListOptions.Relative(Model.Updated)} ({ListOptions.Exact(Model.Updated)})";
+        FilePath = Model.FilePath;
+        FileName = Model.FilePath.Length == 0 ? "" : Path.GetFileName(Model.FilePath);
+        OnPropertyChanged(nameof(Link));
+        OnPropertyChanged(nameof(BaseFolder));
+    }
+
+    private void RebuildMilestoneOptions(int? selectedId)
+    {
+        MilestoneOptions.Clear();
+        MilestoneOptions.Add(new MilestoneOption(null));
+        if (Model.List is not null)
+        {
+            foreach (TaskItem milestone in Model.List.Items.OfType<TaskItem>()
+                .Where(t => t.IsMilestone && t.Id != Model.Id)
+                .OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(t => t.Id))
+            {
+                MilestoneOptions.Add(new MilestoneOption(milestone));
+            }
+        }
+
+        Milestone = MilestoneOptions.FirstOrDefault(o => o.Id == selectedId) ?? MilestoneOptions[0];
+    }
+
+    private static void ReplaceAll(ObservableCollection<string> target, IEnumerable<string> source)
+    {
+        target.Clear();
+        foreach (string s in source)
+        {
+            target.Add(s);
+        }
+    }
+
+    // ----- change tracking ----------------------------------------------------------------------
+
+    partial void OnTitleChanged(string value)
+    {
+        MarkChanged();
+        UpdateTitleBar();
+    }
+
+    partial void OnBodyChanged(string value)
+    {
+        MarkChanged();
+        if (!_loading)
+        {
+            SchedulePreview();
+        }
+    }
+
+    partial void OnStatusChanged(StatusOption value) => MarkChanged();
+
+    partial void OnPriorityChanged(PriorityOption value) => MarkChanged();
+
+    partial void OnDoneChanged(bool value) => MarkChanged();
+
+    partial void OnDueChanged(DateTimeOffset? value) => MarkChanged();
+
+    partial void OnIsMilestoneChanged(bool value) => MarkChanged();
+
+    partial void OnMilestoneChanged(MilestoneOption? value) => MarkChanged();
+
+    private void OnChipsChanged(object? sender, NotifyCollectionChangedEventArgs e) => MarkChanged();
+
+    partial void OnViewModeChanged(EditorViewMode value)
+    {
+        _lastViewMode = value;
+        if (IsPreviewVisible && _previewStale)
+        {
+            RenderPreviewNow();
+        }
+    }
+
+    partial void OnIsDirtyChanged(bool value) => UpdateTitleBar();
+
+    partial void OnAutosaveChanged(bool value)
+    {
+        if (_syncingSettings || _settings.Current.Autosave == value)
+        {
+            return;
+        }
+
+        _ = RunAsync("Change autosave setting", () => _settings.UpdateAsync(s => s.Autosave = value));
+        if (value && IsDirty)
+        {
+            ScheduleAutosave();
+        }
+        else if (!value)
+        {
+            CancelAutosave();
+        }
+    }
+
+    private void MarkChanged()
+    {
+        if (_loading)
+        {
+            return;
+        }
+
+        IsDirty = ComputeDirty();
+        if (IsDirty && Autosave && !IsDeleted)
+        {
+            ScheduleAutosave();
+        }
+        else if (!IsDirty)
+        {
+            CancelAutosave();
+        }
+    }
+
+    private bool ComputeDirty()
+    {
+        if (Title.Trim() != Model.Title || NormalizedBody != Model.Body || !Tags.SequenceEqual(Model.Tags, StringComparer.Ordinal))
+        {
+            return true;
+        }
+
+        return Model switch
+        {
+            Issue issue => Status.Value != issue.Status || Priority.Value != issue.Priority || !Labels.SequenceEqual(issue.Labels, StringComparer.Ordinal),
+            TaskItem task => Done != task.Done || ToDateOnly(Due) != task.Due || Priority.Value != task.Priority
+                || IsMilestone != task.IsMilestone || (IsMilestone ? task.ParentId is not null : Milestone?.Id != task.ParentId),
+            _ => false,
+        };
+    }
+
+    private string NormalizedBody => Body.ReplaceLineEndings("\n");
+
+    private void ApplyToModel()
+    {
+        string title = Title.Trim();
+        Model.Title = title.Length == 0 ? "Untitled" : title;
+        Model.Body = NormalizedBody;
+        Model.Tags = Tags.ToList();
+        switch (Model)
+        {
+            case Issue issue:
+                issue.Status = Status.Value;
+                issue.Priority = Priority.Value;
+                issue.Labels = Labels.ToList();
+                break;
+            case TaskItem task:
+                task.Done = Done;
+                task.Due = ToDateOnly(Due);
+                task.Priority = Priority.Value;
+                task.IsMilestone = IsMilestone;
+                task.ParentId = IsMilestone ? null : Milestone?.Id;
+                break;
+        }
+    }
+
+    private void UpdateTitleBar() => _owner.SetEditorState(Title.Trim(), IsDirty);
+
+    private static DateTimeOffset? ToDateTimeOffset(DateOnly? date) =>
+        date is { } d ? new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue, DateTimeKind.Local)) : null;
+
+    private static DateOnly? ToDateOnly(DateTimeOffset? value) =>
+        value is { } v ? DateOnly.FromDateTime(v.LocalDateTime) : null;
+
+    // ----- preview ------------------------------------------------------------------------------
+
+    private void SchedulePreview()
+    {
+        _previewCts?.Cancel();
+        if (!IsPreviewVisible)
+        {
+            _previewStale = true;
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _previewCts = cts;
+        _ = RenderPreviewLaterAsync(cts.Token);
+    }
+
+    private async Task RenderPreviewLaterAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(PreviewDelayMs, ct);
+            string body = NormalizedBody;
+            string html = await Task.Run(() => MarkdownHtml.Render(body), ct);
+            if (!ct.IsCancellationRequested)
+            {
+                PreviewHtml = html;
+                _previewStale = false;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Rendering the preview failed");
+        }
+    }
+
+    private void RenderPreviewNow()
+    {
+        _previewCts?.Cancel();
+        if (!IsPreviewVisible)
+        {
+            _previewStale = true;
+            return;
+        }
+
+        try
+        {
+            PreviewHtml = MarkdownHtml.Render(NormalizedBody);
+            _previewStale = false;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Rendering the preview failed");
+        }
+    }
+
+    // ----- save ---------------------------------------------------------------------------------
+
+    private void ScheduleAutosave()
+    {
+        _autosaveCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _autosaveCts = cts;
+        _ = AutosaveLaterAsync(cts.Token);
+    }
+
+    private void CancelAutosave()
+    {
+        _autosaveCts?.Cancel();
+        _autosaveCts = null;
+    }
+
+    private async Task AutosaveLaterAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(AutosaveDelayMs, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!ct.IsCancellationRequested && CanSave && !HasExternalChange)
+        {
+            await SaveAsync();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanSave))]
+    private Task Save() => SaveAsync();
+
+    /// <summary>Writes the editor's fields to the file. Returns true when the item is clean afterwards.</summary>
+    public async Task<bool> SaveAsync()
+    {
+        if (!CanSave || _repository is null)
+        {
+            return !IsDirty;
+        }
+
+        CancelAutosave();
+        IsSaving = true;
+        _saving = true;
+        try
+        {
+            ApplyToModel();
+            await _repository.SaveItemAsync(Model);
+            HasExternalChange = false;
+            _replacement = null;
+            RefreshInfo();
+            if (Title.Trim() != Model.Title)
+            {
+                // Blank titles are saved as "Untitled"; show what was written.
+                _loading = true;
+                Title = Model.Title;
+                _loading = false;
+            }
+
+            IsDirty = ComputeDirty();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Saving {Item} failed", Model);
+            _owner.ShowMessage(InfoBarSeverity.Error, "Save failed", ex.Message);
+            return false;
+        }
+        finally
+        {
+            _saving = false;
+            IsSaving = false;
+        }
+    }
+
+    /// <summary>Navigation guard: offers to save unsaved changes. False means "stay here".</summary>
+    public async Task<bool> ConfirmLeaveAsync()
+    {
+        if (!IsDirty || IsDeleted)
+        {
+            return true;
+        }
+
+        string name = Title.Trim().Length == 0 ? $"#{Model.Id}" : Title.Trim();
+        switch (await _dialogs.AskSaveAsync($"Save changes to '{name}'?", $"The {Noun} has unsaved changes."))
+        {
+            case SaveChoice.Save:
+                return await SaveAsync();
+            case SaveChoice.Discard:
+                IsDirty = false;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // ----- commands -----------------------------------------------------------------------------
+
+    [RelayCommand(CanExecute = nameof(IsEditable))]
+    private Task Delete() => _owner.DeleteItemAsync(Model);
+
+    [RelayCommand]
+    private void OpenFile() => Run("Open file", () =>
+    {
+        if (Model.FilePath.Length > 0)
+        {
+            ShellLauncher.OpenFile(Model.FilePath);
+        }
+    });
+
+    [RelayCommand]
+    private void ShowInExplorer() => Run("Show in Explorer", () =>
+    {
+        if (Model.FilePath.Length > 0)
+        {
+            ShellLauncher.RevealInExplorer(Model.FilePath);
+        }
+    });
+
+    [RelayCommand]
+    private void CopyLink() => Run("Copy link", () =>
+    {
+        if (Link.Length > 0)
+        {
+            ShellLauncher.CopyText(Link);
+            _owner.ShowMessage(InfoBarSeverity.Success, "Link copied", Link);
+        }
+    });
+
+    [RelayCommand]
+    private void ClearDue() => Due = null;
+
+    /// <summary>"Reload": drops the editor's changes in favour of the version on disk / elsewhere.</summary>
+    [RelayCommand]
+    private void ReloadFromDisk()
+    {
+        HasExternalChange = false;
+        if (_replacement is not null)
+        {
+            Rebind(_replacement);
+        }
+        else
+        {
+            LoadFromModel();
+        }
+    }
+
+    /// <summary>"Keep my version": the next save overwrites whatever changed outside.</summary>
+    [RelayCommand]
+    private void KeepMyVersion()
+    {
+        HasExternalChange = false;
+        _replacement = null;
+        if (Autosave && IsDirty)
+        {
+            ScheduleAutosave();
+        }
+    }
+
+    /// <summary>Opens an <c>organizer://</c> link from the preview in the tree.</summary>
+    public bool OpenOrganizerLink(string link)
+    {
+        const string scheme = "organizer://";
+        if (!link.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string path = string.Join('/', link[scheme.Length..].TrimEnd('/').Split('/').Select(Uri.UnescapeDataString));
+        if (!_owner.SelectPath(path))
+        {
+            _owner.ShowMessage(InfoBarSeverity.Warning, "Item not found", $"{path} is not in the tree.");
+        }
+
+        return true;
+    }
+
+    /// <summary>Labels used by issues of the same project, minus the ones already set, matching <paramref name="text"/>.</summary>
+    public IReadOnlyList<string> SuggestLabels(string text) =>
+        Suggest(ProjectItems().OfType<Issue>().SelectMany(i => i.Labels), Labels, text);
+
+    /// <summary>Tags used anywhere in the same project, minus the ones already set, matching <paramref name="text"/>.</summary>
+    public IReadOnlyList<string> SuggestTags(string text) =>
+        Suggest(ProjectItems().SelectMany(i => i.Tags), Tags, text);
+
+    private IEnumerable<Item> ProjectItems() =>
+        Model.List?.Project.Lists.SelectMany(l => l.Items) ?? [];
+
+    private static IReadOnlyList<string> Suggest(IEnumerable<string> pool, IEnumerable<string> chosen, string text)
+    {
+        string needle = text.Trim();
+        return pool
+            .Where(s => needle.Length == 0 || s.Contains(needle, StringComparison.CurrentCultureIgnoreCase))
+            .Except(chosen, StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s.StartsWith(needle, StringComparison.CurrentCultureIgnoreCase) ? 0 : 1)
+            .ThenBy(s => s, StringComparer.CurrentCultureIgnoreCase)
+            .Take(12)
+            .ToList();
+    }
+
+    /// <summary>Asks the page to focus the body editor.</summary>
+    public void FocusEditor() => EditorFocusRequested?.Invoke(this, EventArgs.Empty);
+
+    // ----- repository events --------------------------------------------------------------------
+
+    private void OnRepositoryChanged(object? sender, RepositoryChangedEventArgs e) => _dispatcher.Post(() =>
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            ApplyChange(e);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Applying repository change {Change} to the editor failed", e);
+        }
+    });
+
+    private void ApplyChange(RepositoryChangedEventArgs e)
+    {
+        switch (e.Kind)
+        {
+            case ChangeKind.Reset:
+                ResolveAfterReload();
+                return;
+
+            case ChangeKind.StructureChanged:
+                if (ConcernsMyList(e.Project, e.List))
+                {
+                    ResolveAfterReload();
+                }
+
+                return;
+
+            case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, Model.List?.Project):
+            case ChangeKind.ListRenamed when ReferenceEquals(e.List, Model.List):
+                RefreshInfo();
+                return;
+
+            case ChangeKind.ItemChanged when ReferenceEquals(e.Item, Model):
+                if (!_saving)
+                {
+                    // Changed in-app but not by this editor (tree rename, list page, MCP).
+                    OnChangedElsewhere(null, "This item was changed outside the editor.");
+                }
+
+                return;
+
+            case ChangeKind.ItemChanged when e.PreviousItem is not null && ReferenceEquals(e.PreviousItem, Model):
+                OnChangedElsewhere(e.Item, "This item was changed on disk.");
+                return;
+
+            case ChangeKind.ItemRemoved when ReferenceEquals(e.Item, Model):
+                MarkDeleted(e.IsExternal ? "This item was deleted on disk. The editor is read-only." : "This item was deleted. The editor is read-only.");
+                return;
+
+            case ChangeKind.ItemMoved when ReferenceEquals(e.PreviousItem, Model):
+                MarkDeleted($"This item was moved to '{e.List}'. The editor is read-only.");
+                return;
+
+            case ChangeKind.ItemAdded when IsDeleted && e.Item is not null && SamePlace(e.Item):
+                // The file came back (undo of a delete in Explorer, for instance).
+                IsDeleted = false;
+                Rebind(e.Item);
+                _owner.SelectPath($"{_projectName}/{_listName}/{Model.Id}");
+                FocusEditor();
+                return;
+        }
+
+        if (IsTask && e.List is not null && ReferenceEquals(e.List, Model.List)
+            && e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemChanged or ChangeKind.ItemRemoved or ChangeKind.ItemMoved)
+        {
+            RefreshMilestoneOptions();
+        }
+    }
+
+    private bool ConcernsMyList(Project? project, ItemList? list) => list is null
+        ? project is not null && project.Name.Equals(_projectName, StringComparison.OrdinalIgnoreCase)
+        : PathGuard.PathComparer.Equals(list.Path, _listPath);
+
+    private bool SamePlace(Item other) =>
+        other.Id == Model.Id && other.List is not null && PathGuard.PathComparer.Equals(other.List.Path, _listPath);
+
+    /// <summary>True for the edited instance itself or a reloaded instance of the same item (same list folder and id).</summary>
+    public bool IsSameItem(Item other) => ReferenceEquals(other, Model) || SamePlace(other);
+
+    /// <summary>Whether two instances of the item carry the same data (a full reload replaces instances even when nothing changed).</summary>
+    private static bool SameContent(Item a, Item b)
+    {
+        if (a.Title != b.Title || a.Body != b.Body || a.Updated != b.Updated || !a.Tags.SequenceEqual(b.Tags, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        return (a, b) switch
+        {
+            (Issue x, Issue y) => x.Status == y.Status && x.Priority == y.Priority && x.Labels.SequenceEqual(y.Labels, StringComparer.Ordinal),
+            (TaskItem x, TaskItem y) => x.Done == y.Done && x.Due == y.Due && x.Priority == y.Priority && x.IsMilestone == y.IsMilestone && x.ParentId == y.ParentId,
+            (Note, Note) => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>After a Reset / StructureChanged: find out whether "our" item still exists, was replaced, or is gone.</summary>
+    private void ResolveAfterReload()
+    {
+        if (_repository is null)
+        {
+            return;
+        }
+
+        Project? project = _repository.FindProject(_projectName);
+        ItemList? list = project is null ? null : _repository.FindList(project, _listName);
+        Item? current = list is null ? null : _repository.FindItem(list, Model.Id);
+        if (current is null)
+        {
+            MarkDeleted("This item is no longer in the data folder. The editor is read-only.");
+        }
+        else if (ReferenceEquals(current, Model))
+        {
+            if (IsDeleted)
+            {
+                IsDeleted = false;
+            }
+
+            RefreshInfo();
+            RefreshMilestoneOptions();
+        }
+        else
+        {
+            IsDeleted = false;
+            OnChangedElsewhere(current, "This item was changed on disk.");
+        }
+    }
+
+    private void OnChangedElsewhere(Item? replacement, string message)
+    {
+        if (replacement is not null && SameContent(Model, replacement))
+        {
+            // Only the instance changed (full reload); keep the editor's state and follow the new one.
+            Model = replacement;
+            RefreshInfo();
+            RefreshMilestoneOptions();
+            IsDirty = ComputeDirty();
+            return;
+        }
+
+        if (!IsDirty)
+        {
+            if (replacement is not null)
+            {
+                Rebind(replacement);
+            }
+            else
+            {
+                LoadFromModel();
+            }
+
+            return;
+        }
+
+        _replacement = replacement;
+        ExternalChangeText = message;
+        HasExternalChange = true;
+        CancelAutosave();
+    }
+
+    private void MarkDeleted(string message)
+    {
+        CancelAutosave();
+        HasExternalChange = false;
+        _replacement = null;
+        DeletedText = message;
+        IsDeleted = true;
+    }
+
+    /// <summary>Points the editor at a reloaded instance of the same item and shows its content.</summary>
+    private void Rebind(Item replacement)
+    {
+        Model = replacement;
+        HasExternalChange = false;
+        _replacement = null;
+        LoadFromModel();
+    }
+
+    private void RefreshMilestoneOptions()
+    {
+        if (!IsTask)
+        {
+            return;
+        }
+
+        _loading = true;
+        try
+        {
+            RebuildMilestoneOptions(Milestone?.Id);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    // ----- settings -----------------------------------------------------------------------------
+
+    private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e) => _dispatcher.Post(() =>
+    {
+        if (_disposed || !e.Contains(nameof(AppSettings.Autosave)))
+        {
+            return;
+        }
+
+        _syncingSettings = true;
+        try
+        {
+            Autosave = e.Current.Autosave;
+        }
+        finally
+        {
+            _syncingSettings = false;
+        }
+    });
+
+    // ----- plumbing -----------------------------------------------------------------------------
+
+    private async Task RunAsync(string action, Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "{Action} failed", action);
+            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
+        }
+    }
+
+    private void Run(string action, Action work)
+    {
+        try
+        {
+            work();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "{Action} failed", action);
+            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _previewCts?.Cancel();
+        CancelAutosave();
+        if (_repository is not null)
+        {
+            _repository.Changed -= OnRepositoryChanged;
+        }
+
+        _settings.Changed -= OnSettingsChanged;
+        Labels.CollectionChanged -= OnChipsChanged;
+        Tags.CollectionChanged -= OnChipsChanged;
+        _owner.SetEditorState(null, false);
+    }
+}

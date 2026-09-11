@@ -37,6 +37,9 @@ public sealed partial class MainViewModel : ObservableObject
     private string? _pendingSelection;
     private bool _suspendPersist;
     private bool _initialized;
+    private bool _leaveCheckPending;
+    private bool _suppressNavigation;
+    private bool _contentFocusRequested;
 
     [ObservableProperty]
     public partial TreeNodeViewModel? SelectedNode { get; set; }
@@ -53,6 +56,10 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     public partial bool IsLoading { get; set; }
+
+    /// <summary>Caption of the window: the open item's title (with <c>*</c> while it has unsaved changes) and the app name.</summary>
+    [ObservableProperty]
+    public partial string WindowTitle { get; set; } = AppTitle;
 
     public MainViewModel(
         IWorkspaceService workspace,
@@ -185,41 +192,93 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RebuildTree()
     {
+        HashSet<string> expanded = _pendingExpanded ?? CurrentExpandedPaths();
+        string? selectedPath = _pendingSelection ?? SelectedNode?.Path;
+        _pendingExpanded = null;
+        _pendingSelection = null;
+
+        // Replacing the nodes makes the TreeView drop its selection; that must not navigate away
+        // (the page may show an item with unsaved changes), the reselection below decides.
+        bool loaded = _repository is not null;
         _suspendPersist = true;
+        _suppressNavigation = true;
         try
         {
-            HashSet<string> expanded = _pendingExpanded ?? CurrentExpandedPaths();
-            string? selectedPath = _pendingSelection ?? SelectedNode?.Path;
-            _pendingExpanded = null;
-            _pendingSelection = null;
-
             Nodes.Clear();
-            if (_repository is null)
+            if (loaded)
+            {
+                foreach (Project project in _repository!.Projects)
+                {
+                    var node = new ProjectNodeVm(this, project);
+                    node.Rebuild();
+                    node.IsExpanded = expanded.Count == 0 || expanded.Contains(node.Path);
+                    foreach (TreeNodeViewModel list in node.Children)
+                    {
+                        list.IsExpanded = expanded.Contains(list.Path);
+                    }
+
+                    Nodes.Add(node);
+                }
+            }
+            else
             {
                 SelectedNode = null;
-                UpdateStatus();
-                return;
-            }
-
-            foreach (Project project in _repository.Projects)
-            {
-                var node = new ProjectNodeVm(this, project);
-                node.Rebuild();
-                node.IsExpanded = expanded.Count == 0 || expanded.Contains(node.Path);
-                foreach (TreeNodeViewModel list in node.Children)
-                {
-                    list.IsExpanded = expanded.Contains(list.Path);
-                }
-
-                Nodes.Add(node);
             }
 
             UpdateStatus();
-            SelectNode(selectedPath is null ? null : FindNode(selectedPath));
         }
         finally
         {
             _suspendPersist = false;
+            _suppressNavigation = false;
+        }
+
+        if (loaded)
+        {
+            ReselectQuietly(selectedPath is null ? null : FindNode(selectedPath));
+            _ = ReapplyExpansionAsync(expanded);
+        }
+        else
+        {
+            _ = NavigateAsync(null, null);
+        }
+    }
+
+    /// <summary>
+    /// The TreeView recycles its containers, and a recycled container pushes its collapsed state
+    /// into the new node through the two-way binding. Expand the nodes again once the containers
+    /// exist, then make sure the selection is shown.
+    /// </summary>
+    private async Task ReapplyExpansionAsync(HashSet<string> expanded)
+    {
+        await Task.Delay(150);
+        _suspendPersist = true;
+        try
+        {
+            foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
+            {
+                if ((expanded.Count == 0 || expanded.Contains(project.Path)) && !project.IsExpanded)
+                {
+                    project.IsExpanded = true;
+                }
+
+                foreach (TreeNodeViewModel list in project.Children)
+                {
+                    if (expanded.Contains(list.Path) && !list.IsExpanded)
+                    {
+                        list.IsExpanded = true;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            _suspendPersist = false;
+        }
+
+        if (SelectedNode is not null)
+        {
+            SelectionRequested?.Invoke(this, SelectedNode);
         }
     }
 
@@ -232,8 +291,10 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        string? selectedPath = SelectedNode?.Path;
+        (string? selectedPath, bool concerned) = SelectionUnder(node);
+        HashSet<string> expanded = CurrentExpandedPaths();
         _suspendPersist = true;
+        _suppressNavigation = true;
         try
         {
             node.Refresh();
@@ -243,9 +304,11 @@ public sealed partial class MainViewModel : ObservableObject
         finally
         {
             _suspendPersist = false;
+            _suppressNavigation = false;
         }
 
-        ReselectAfterRebuild(node, selectedPath);
+        ReselectAfterRebuild(selectedPath, concerned);
+        _ = ReapplyExpansionAsync(expanded);
     }
 
     private void RebuildList(ItemList list)
@@ -257,28 +320,60 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        string? selectedPath = SelectedNode?.Path;
-        node.Refresh();
-        node.Rebuild();
-        Resort(node.Project.Children, node, TreeOrder.Lists);
-        ReselectAfterRebuild(node, selectedPath);
+        (string? selectedPath, bool concerned) = SelectionUnder(node);
+        _suppressNavigation = true;
+        try
+        {
+            node.Refresh();
+            node.Rebuild();
+            Resort(node.Project.Children, node, TreeOrder.Lists);
+        }
+        finally
+        {
+            _suppressNavigation = false;
+        }
+
+        ReselectAfterRebuild(selectedPath, concerned);
     }
 
+    /// <summary>The selected node's path and whether it is <paramref name="node"/> or one of its descendants.</summary>
+    private (string? Path, bool Concerned) SelectionUnder(TreeNodeViewModel node) =>
+        (SelectedNode?.Path, SelectedNode is not null && (ReferenceEquals(SelectedNode, node) || node.IsAncestorOf(SelectedNode)));
+
     /// <summary>After a subtree was rebuilt the selected node instance may be gone; re-resolve it by path.</summary>
-    private void ReselectAfterRebuild(TreeNodeViewModel rebuilt, string? selectedPath)
+    private void ReselectAfterRebuild(string? selectedPath, bool concerned)
     {
-        if (selectedPath is null || SelectedNode is null || (!ReferenceEquals(SelectedNode, rebuilt) && !rebuilt.IsAncestorOf(SelectedNode)))
+        if (concerned && selectedPath is not null)
         {
-            return;
+            ReselectQuietly(FindNode(selectedPath));
+        }
+    }
+
+    /// <summary>
+    /// Selects the node that replaces the previous selection after a rebuild. The page is only
+    /// re-navigated when it does not already show the node's model; when the node is gone, an open
+    /// item editor stays (it shows its own "deleted" state), only a list page falls back to the start page.
+    /// </summary>
+    private void ReselectQuietly(TreeNodeViewModel? node)
+    {
+        _suppressNavigation = true;
+        try
+        {
+            SelectNode(node);
+        }
+        finally
+        {
+            _suppressNavigation = false;
         }
 
-        if (ReferenceEquals(SelectedNode, rebuilt))
+        if (node is not null)
         {
-            Navigate(rebuilt);
-            return;
+            _ = NavigateAsync(null, node);
         }
-
-        SelectNode(FindNode(selectedPath));
+        else if (_navigation.CurrentTarget is ItemList)
+        {
+            _ = NavigateAsync(null, null);
+        }
     }
 
     private ProjectNodeVm EnsureProjectNode(Project project)
@@ -345,7 +440,12 @@ public sealed partial class MainViewModel : ObservableObject
         return node;
     }
 
-    private void RemoveNode(TreeNodeViewModel? node)
+    /// <summary>
+    /// Removes a node from the tree. When it (or an ancestor) is selected the selection is cleared;
+    /// with <paramref name="keepPage"/> the open item editor stays on screen in its read-only
+    /// "deleted" state instead of falling back to the start page (external deletes, task 04).
+    /// </summary>
+    private void RemoveNode(TreeNodeViewModel? node, bool keepPage = false)
     {
         if (node is null)
         {
@@ -354,7 +454,15 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (SelectedNode is not null && (ReferenceEquals(SelectedNode, node) || node.IsAncestorOf(SelectedNode)))
         {
-            SelectedNode = null;
+            _suppressNavigation = keepPage && SelectedNode is ItemNodeVm item && _navigation.IsCurrent(item.Model);
+            try
+            {
+                SelectedNode = null;
+            }
+            finally
+            {
+                _suppressNavigation = false;
+            }
         }
 
         ObservableCollection<TreeNodeViewModel> siblings = node.Parent?.Children ?? Nodes;
@@ -522,7 +630,7 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
 
             case ChangeKind.ItemRemoved:
-                RemoveNode(FindListNode(e.List!)?.FindItem(e.Item!));
+                RemoveNode(FindListNode(e.List!)?.FindItem(e.Item!), keepPage: e.IsExternal);
                 break;
 
             case ChangeKind.ItemMoved:
@@ -572,23 +680,9 @@ public sealed partial class MainViewModel : ObservableObject
             SchedulePersistTreeState();
         }
 
-        if (e.Kind is not ChangeKind.Reset and not ChangeKind.StructureChanged && Concerns(e, SelectedNode))
-        {
-            _navigation.Refresh();
-        }
+        // List and item pages track the repository themselves (ListPageViewModel, ItemPageViewModel),
+        // so no page is re-shown here.
     }
-
-    /// <summary>
-    /// True when the page of <paramref name="node"/> must be re-shown: the change touched the item's own
-    /// model or one of its ancestors' names. List pages track the repository themselves (see
-    /// <see cref="ListPageViewModel"/>), so list nodes never need it.
-    /// </summary>
-    private static bool Concerns(RepositoryChangedEventArgs e, TreeNodeViewModel? node) => node switch
-    {
-        ItemNodeVm item => ReferenceEquals(e.Item, item.Model)
-            || (e.Kind is ChangeKind.ListRenamed or ChangeKind.ProjectRenamed && (ReferenceEquals(e.List, item.List.Model) || ReferenceEquals(e.Project, item.List.Model.Project))),
-        _ => false,
-    };
 
     private static void RefreshSubtree(TreeNodeViewModel node)
     {
@@ -620,11 +714,73 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ----- selection & navigation ----------------------------------------------------------------
 
-    partial void OnSelectedNodeChanged(TreeNodeViewModel? value)
+    partial void OnSelectedNodeChanged(TreeNodeViewModel? oldValue, TreeNodeViewModel? newValue)
     {
-        Navigate(value);
+        if (!_suppressNavigation)
+        {
+            _ = NavigateAsync(oldValue, newValue);
+        }
+
         SchedulePersistTreeState();
     }
+
+    /// <summary>
+    /// Shows the page of <paramref name="node"/>. When the current page has unsaved changes it may
+    /// ask the user first; on Cancel the selection goes back to <paramref name="previous"/>.
+    /// </summary>
+    private async Task NavigateAsync(TreeNodeViewModel? previous, TreeNodeViewModel? node)
+    {
+        try
+        {
+            if (!_navigation.IsCurrent(TargetOf(node)))
+            {
+                if (_leaveCheckPending)
+                {
+                    return; // the same request is already waiting for the user's answer
+                }
+
+                bool leave;
+                _leaveCheckPending = true;
+                try
+                {
+                    leave = await _navigation.ConfirmLeaveAsync();
+                }
+                finally
+                {
+                    _leaveCheckPending = false;
+                }
+
+                if (!leave)
+                {
+                    if (ReferenceEquals(SelectedNode, node))
+                    {
+                        SelectNode(previous);
+                    }
+
+                    return;
+                }
+            }
+
+            if (!ReferenceEquals(SelectedNode, node))
+            {
+                return; // the selection moved on while the dialog was open
+            }
+
+            Navigate(node);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Navigation to {Node} failed", node);
+            ShowMessage(InfoBarSeverity.Error, "Navigation failed", ex.Message);
+        }
+    }
+
+    private static object? TargetOf(TreeNodeViewModel? node) => node switch
+    {
+        ListNodeVm list => list.Model,
+        ItemNodeVm item => item.Model,
+        _ => null,
+    };
 
     /// <summary>Selects <paramref name="node"/> in the view model and the TreeView (expanding its ancestors).</summary>
     public void SelectNode(TreeNodeViewModel? node)
@@ -663,11 +819,13 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case ItemNodeVm item:
                 _navigation.NavigateToItem(item.Model);
-                break;
+                return; // the item page consumes a pending focus request
             default:
                 _navigation.NavigateHome();
                 break;
         }
+
+        _contentFocusRequested = false;
     }
 
     // ----- commands ----------------------------------------------------------------------------
@@ -770,12 +928,6 @@ public sealed partial class MainViewModel : ObservableObject
                 item.Refresh();
                 break;
         }
-
-        if (ReferenceEquals(SelectedNode, node) && node is not ListNodeVm)
-        {
-            // The list page follows renames itself; other pages are re-shown with the new name.
-            _navigation.Refresh();
-        }
     });
 
     [RelayCommand]
@@ -817,6 +969,43 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateStatus();
     });
 
+    /// <summary>Confirms and deletes <paramref name="item"/>; used by the item editor's Delete button.</summary>
+    public Task DeleteItemAsync(Item item) => RunAsync("Delete", async () =>
+    {
+        IOrganizerRepository repo = RequireRepository();
+        string name = item.Title.Length == 0 ? $"#{item.Id}" : item.Title;
+        if (!await _dialogs.ConfirmAsync($"Delete '{name}'?", "The file will be moved to the Recycle Bin.", "Delete", destructive: true))
+        {
+            return;
+        }
+
+        ItemNodeVm? node = item.List is null ? null : FindListNode(item.List)?.FindItem(item);
+        await repo.DeleteItemAsync(item);
+        RemoveNode(node);
+        UpdateStatus();
+    });
+
+    /// <summary>
+    /// Asks the next page to take keyboard focus (Enter / double-click on an item, as opposed to
+    /// arrow-key navigation in the tree, which keeps the focus there).
+    /// </summary>
+    public void RequestContentFocus(object? target = null)
+    {
+        _contentFocusRequested = true;
+        ContentFocusRequested?.Invoke(this, target);
+    }
+
+    /// <summary>Raised by <see cref="RequestContentFocus"/>; a page that already shows the target focuses itself.</summary>
+    public event EventHandler<object?>? ContentFocusRequested;
+
+    /// <summary>Returns and clears the pending focus request; called by the page once it is loaded.</summary>
+    public bool TakeContentFocusRequest()
+    {
+        bool requested = _contentFocusRequested;
+        _contentFocusRequested = false;
+        return requested;
+    }
+
     /// <summary>Enter / double-click: shows the node's page (projects toggle instead).</summary>
     [RelayCommand]
     private void Open(TreeNodeViewModel? node)
@@ -830,13 +1019,14 @@ public sealed partial class MainViewModel : ObservableObject
                 project.IsExpanded = !project.IsExpanded;
                 return;
             default:
+                RequestContentFocus(TargetOf(node));
                 if (!ReferenceEquals(SelectedNode, node))
                 {
                     SelectNode(node);
                 }
                 else
                 {
-                    Navigate(node);
+                    _ = NavigateAsync(node, node); // e.g. back from the settings page
                 }
 
                 return;
@@ -884,6 +1074,11 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         IOrganizerRepository repo = RequireRepository();
+        if (_navigation.IsCurrent(request.Item.Model) && !await _navigation.ConfirmLeaveAsync())
+        {
+            return; // the editor has unsaved changes and the user kept them
+        }
+
         bool wasSelected = ReferenceEquals(SelectedNode, request.Item);
         Item moved = await repo.MoveItemAsync(request.Item.Model, request.Target.Model);
         RemoveNode(request.Item);
@@ -918,20 +1113,39 @@ public sealed partial class MainViewModel : ObservableObject
     });
 
     [RelayCommand]
-    private void OpenSettings() => _navigation.NavigateToSettings();
+    private Task OpenSettings() => RunAsync("Open settings", async () =>
+    {
+        if (await _navigation.ConfirmLeaveAsync())
+        {
+            _navigation.NavigateToSettings();
+        }
+    });
+
+    /// <summary>Called by the item editor so the window caption can show the open item and its dirty state.</summary>
+    public void SetEditorState(string? itemTitle, bool dirty)
+    {
+        if (itemTitle is null)
+        {
+            WindowTitle = AppTitle;
+            return;
+        }
+
+        string title = itemTitle.Length == 0 ? "Untitled" : itemTitle;
+        WindowTitle = $"{title}{(dirty ? "*" : "")} — {AppTitle}";
+    }
 
     [RelayCommand]
-    private void GoHome()
+    private Task GoHome() => RunAsync("Go home", async () =>
     {
-        if (SelectedNode is null)
+        if (SelectedNode is not null)
+        {
+            SelectedNode = null; // navigates (after the leave check)
+        }
+        else if (await _navigation.ConfirmLeaveAsync())
         {
             _navigation.NavigateHome();
         }
-        else
-        {
-            SelectedNode = null;
-        }
-    }
+    });
 
     private static ListNodeVm? ListOf(TreeNodeViewModel? node) => node switch
     {

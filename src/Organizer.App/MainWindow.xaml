@@ -312,7 +312,7 @@
                 Margin="12,0,0,0"
                 VerticalAlignment="Center"
                 Style="{StaticResource CaptionTextBlockStyle}"
-                Text="Organizer" />
+                Text="{x:Bind ViewModel.WindowTitle, Mode=OneWay}" />
             <TextBlock
                 Grid.Column="3"
                 Margin="12,0,12,0"

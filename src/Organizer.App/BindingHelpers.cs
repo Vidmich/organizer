@@ -19,6 +19,9 @@ public static class BindingHelpers
     public static FontWeight BoldWhen(bool value) => value ? FontWeights.SemiBold : FontWeights.Normal;
 
     public static TextDecorations StrikeWhen(bool value) => value ? TextDecorations.Strikethrough : TextDecorations.None;
+
+    /// <summary>A star column when <paramref name="value"/> is true, a collapsed one otherwise.</summary>
+    public static GridLength StarWhen(bool value) => value ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
 }
 
 /// <summary>Picks the row template of the list page by row type.</summary>

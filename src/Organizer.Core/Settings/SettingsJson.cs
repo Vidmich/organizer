@@ -22,6 +22,8 @@ internal sealed class SettingsDocument
 
     public bool? MinimizeToTray { get; set; }
 
+    public bool? Autosave { get; set; }
+
     public WindowPlacement? Window { get; set; }
 
     public string? LastSelectedPath { get; set; }

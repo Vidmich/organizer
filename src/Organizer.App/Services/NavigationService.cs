@@ -6,8 +6,8 @@ using Organizer.Core.Model;
 namespace Organizer.App.Services;
 
 /// <summary>
-/// <see cref="INavigationService"/> over the main window's <see cref="Frame"/>. Items and settings
-/// currently land on <see cref="PlaceholderPage"/>; tasks 08/09 swap in their pages here.
+/// <see cref="INavigationService"/> over the main window's <see cref="Frame"/>. Settings still
+/// land on <see cref="PlaceholderPage"/>; task 09 swaps in its page here.
 /// </summary>
 public sealed class NavigationService : INavigationService
 {
@@ -38,14 +38,20 @@ public sealed class NavigationService : INavigationService
     public void NavigateToItem(Item item)
     {
         ArgumentNullException.ThrowIfNull(item);
-        Navigate(
-            typeof(PlaceholderPage),
-            new PlaceholderContent(
-                TreeGlyphs.ForItem(item),
-                item.Title,
-                item.List is null ? $"#{item.Id}" : $"{item.List.Project.Name} / {item.List.Name} · #{item.Id}",
-                "The item editor arrives with task 08."),
-            item);
+        Navigate(typeof(ItemPage), item, item);
+    }
+
+    public bool IsCurrent(object? target) =>
+        target is not null && (ReferenceEquals(CurrentTarget, target) || (_frame?.Content is INavigationGuard page && page.IsShowing(target)));
+
+    public async Task<bool> ConfirmLeaveAsync()
+    {
+        if (_frame?.Content is INavigationGuard guard)
+        {
+            return await guard.ConfirmLeaveAsync();
+        }
+
+        return true;
     }
 
     public void NavigateToSettings() =>
@@ -84,8 +90,9 @@ public sealed class NavigationService : INavigationService
     private void Navigate(Type page, object? parameter, object? target)
     {
         Frame frame = _frame ?? throw new InvalidOperationException("The navigation frame is not attached yet.");
-        if (!_force && frame.CurrentSourcePageType == page && ReferenceEquals(CurrentTarget, target) && target is not null)
+        if (!_force && frame.CurrentSourcePageType == page && IsCurrent(target))
         {
+            CurrentTarget = target; // same thing, possibly a reloaded instance; the page rebinds itself
             return;
         }
 

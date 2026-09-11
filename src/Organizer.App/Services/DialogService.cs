@@ -74,6 +74,26 @@ public sealed class DialogService : IDialogService
         return await ShowAsync(dialog) == ContentDialogResult.Primary ? input.Text : null;
     }
 
+    public async Task<SaveChoice> AskSaveAsync(string title, string message)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = "Save",
+            SecondaryButtonText = "Don't save",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        return await ShowAsync(dialog) switch
+        {
+            ContentDialogResult.Primary => SaveChoice.Save,
+            ContentDialogResult.Secondary => SaveChoice.Discard,
+            _ => SaveChoice.Cancel,
+        };
+    }
+
     public async Task ShowErrorAsync(string title, string message)
     {
         var dialog = new ContentDialog

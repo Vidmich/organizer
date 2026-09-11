@@ -63,6 +63,9 @@ public sealed class AppSettings
     /// <summary>Closing the window hides it to the tray instead of exiting.</summary>
     public bool MinimizeToTray { get; set; } = true;
 
+    /// <summary>The item editor saves on its own two seconds after the last change.</summary>
+    public bool Autosave { get; set; }
+
     /// <summary>Window placement restored on start; null until the window has been shown once.</summary>
     public WindowPlacement? Window { get; set; }
 
@@ -80,6 +83,7 @@ public sealed class AppSettings
         (nameof(McpPort), (a, b) => a.McpPort == b.McpPort),
         (nameof(StartMinimized), (a, b) => a.StartMinimized == b.StartMinimized),
         (nameof(MinimizeToTray), (a, b) => a.MinimizeToTray == b.MinimizeToTray),
+        (nameof(Autosave), (a, b) => a.Autosave == b.Autosave),
         (nameof(Window), (a, b) => a.Window == b.Window),
         (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
         (nameof(ExpandedPaths), (a, b) => a.ExpandedPaths.SequenceEqual(b.ExpandedPaths, StringComparer.Ordinal)),
@@ -101,6 +105,7 @@ public sealed class AppSettings
         McpPort = source.McpPort;
         StartMinimized = source.StartMinimized;
         MinimizeToTray = source.MinimizeToTray;
+        Autosave = source.Autosave;
         Window = source.Window;
         LastSelectedPath = source.LastSelectedPath;
         ExpandedPaths = source.ExpandedPaths;

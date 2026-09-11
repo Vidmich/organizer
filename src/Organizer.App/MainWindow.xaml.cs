@@ -194,10 +194,15 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        // Task 13 hooks "minimize to tray" here. For now: flush state, then really close.
+        // Task 13 hooks "minimize to tray" here. For now: let a dirty editor save, flush state, then really close.
         args.Cancel = true;
         try
         {
+            if (!await _navigation.ConfirmLeaveAsync())
+            {
+                return;
+            }
+
             RememberPlacement();
             await ViewModel.ShutdownAsync();
         }
@@ -220,6 +225,14 @@ public sealed partial class MainWindow : Window
         if (node is null && _pendingSelection is not null)
         {
             return; // the TreeView dropped the selection while we are still trying to select a node programmatically
+        }
+
+        if (node is null && ViewModel.SelectedNode is { } current && !args.RemovedItems.Contains(current))
+        {
+            // A stale node was removed (the tree was rebuilt after a reload) while the view model already
+            // selected its replacement: keep that selection instead of clearing it.
+            OnSelectionRequested(this, current);
+            return;
         }
 
         ViewModel.SelectedNode = node;
@@ -287,6 +300,10 @@ public sealed partial class MainWindow : Window
         if (e.PropertyName == nameof(MainViewModel.SelectedNode) && ViewModel.SelectedNode is null && Tree.SelectedItem is not null)
         {
             Tree.SelectedItem = null;
+        }
+        else if (e.PropertyName == nameof(MainViewModel.WindowTitle))
+        {
+            Title = ViewModel.WindowTitle; // taskbar / Alt+Tab text
         }
     }
 

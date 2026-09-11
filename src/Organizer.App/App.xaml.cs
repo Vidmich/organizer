@@ -17,6 +17,11 @@ public partial class App : Application
 
     public App()
     {
+        // The Markdown preview's WebView2 keeps its profile here instead of next to the executable.
+        Environment.SetEnvironmentVariable(
+            "WEBVIEW2_USER_DATA_FOLDER",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Organizer", "WebView2"));
+
         InitializeComponent();
         Services = ConfigureServices();
         _logger = Services.GetRequiredService<ILogger<App>>();
