@@ -1,0 +1,579 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Organizer.App.Views.ListPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:Organizer.App"
+    xmlns:vm="using:Organizer.App.ViewModels"
+    NavigationCacheMode="Disabled">
+
+    <Page.Resources>
+        <!--  Tag / label chips  -->
+        <DataTemplate x:Key="ChipTemplate" x:DataType="x:String">
+            <Border
+                Margin="0,0,4,0"
+                Padding="8,1"
+                VerticalAlignment="Center"
+                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                CornerRadius="10">
+                <TextBlock
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind}"
+                    TextTrimming="CharacterEllipsis" />
+            </Border>
+        </DataTemplate>
+        <ItemsPanelTemplate x:Key="ChipPanel">
+            <StackPanel Orientation="Horizontal" />
+        </ItemsPanelTemplate>
+
+        <!--  Combo box entries: text plus optional colour swatch (priorities)  -->
+        <DataTemplate x:Key="EnumOptionTemplate" x:DataType="vm:EnumOption">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse
+                    Width="10"
+                    Height="10"
+                    VerticalAlignment="Center"
+                    Fill="{x:Bind Brush}"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasBrush)}" />
+                <TextBlock VerticalAlignment="Center" Text="{x:Bind Text}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <DataTemplate x:Key="SortOptionTemplate" x:DataType="vm:SortOption">
+            <TextBlock Text="{x:Bind Text}" />
+        </DataTemplate>
+
+        <Style x:Key="InlineComboBox" TargetType="ComboBox">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="8,2,0,2" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+
+        <Style x:Key="ColumnHeaderText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <Style x:Key="SecondaryText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!--  One shared context menu on every row container; its items are built in code from the row under the pointer.  -->
+        <MenuFlyout x:Key="RowMenu" Opening="RowMenu_Opening" />
+
+        <!--  Issues: # | Title | Status | Priority | Labels | Updated  -->
+        <DataTemplate x:Key="IssueRowTemplate" x:DataType="vm:IssueRowVm">
+            <Grid
+                MinHeight="36"
+                ColumnDefinitions="56,*,150,140,200,110">
+                <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind IdText, Mode=OneWay}" />
+                <TextBlock
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Opacity="{x:Bind local:BindingHelpers.DimWhen(IsClosed), Mode=OneWay}"
+                    Text="{x:Bind Title, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis"
+                    ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                <ComboBox
+                    Grid.Column="2"
+                    ItemTemplate="{StaticResource EnumOptionTemplate}"
+                    ItemsSource="{x:Bind Owner.Statuses}"
+                    SelectedItem="{x:Bind Status, Mode=TwoWay}"
+                    Style="{StaticResource InlineComboBox}" />
+                <ComboBox
+                    Grid.Column="3"
+                    ItemTemplate="{StaticResource EnumOptionTemplate}"
+                    ItemsSource="{x:Bind Owner.Priorities}"
+                    SelectedItem="{x:Bind Priority, Mode=TwoWay}"
+                    Style="{StaticResource InlineComboBox}" />
+                <ItemsControl
+                    Grid.Column="4"
+                    VerticalAlignment="Center"
+                    ItemTemplate="{StaticResource ChipTemplate}"
+                    ItemsPanel="{StaticResource ChipPanel}"
+                    ItemsSource="{x:Bind Labels, Mode=OneWay}" />
+                <TextBlock
+                    Grid.Column="5"
+                    Style="{StaticResource SecondaryText}"
+                    Text="{x:Bind UpdatedText, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind UpdatedTooltip, Mode=OneWay}" />
+            </Grid>
+        </DataTemplate>
+
+        <!--  Tasks: ☐ | Title (+ progress for milestones) | Due | Priority  -->
+        <DataTemplate x:Key="TaskRowTemplate" x:DataType="vm:TaskRowVm">
+            <Grid
+                MinHeight="36"
+                Margin="{x:Bind Indent, Mode=OneWay}"
+                ColumnDefinitions="36,*,200,120,140">
+                <CheckBox
+                    MinWidth="0"
+                    Padding="0"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    IsChecked="{x:Bind Done, Mode=TwoWay}"
+                    ToolTipService.ToolTip="Done" />
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <FontIcon
+                        FontSize="14"
+                        Glyph="&#xE7C1;"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsMilestone), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontWeight="{x:Bind local:BindingHelpers.BoldWhen(IsMilestone), Mode=OneWay}"
+                        Opacity="{x:Bind local:BindingHelpers.DimWhen(Done), Mode=OneWay}"
+                        Text="{x:Bind Title, Mode=OneWay}"
+                        TextDecorations="{x:Bind local:BindingHelpers.StrikeWhen(Done), Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    <ItemsControl
+                        VerticalAlignment="Center"
+                        ItemTemplate="{StaticResource ChipTemplate}"
+                        ItemsPanel="{StaticResource ChipPanel}"
+                        ItemsSource="{x:Bind Tags, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
+                </StackPanel>
+                <StackPanel
+                    Grid.Column="2"
+                    Margin="0,0,16,0"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsMilestone), Mode=OneWay}">
+                    <ProgressBar
+                        Width="120"
+                        VerticalAlignment="Center"
+                        Maximum="100"
+                        Value="{x:Bind Progress, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind ProgressText, Mode=OneWay}" />
+                </StackPanel>
+                <Grid Grid.Column="3" VerticalAlignment="Center">
+                    <TextBlock
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind DueText, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsOverdue), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Text="{x:Bind DueText, Mode=OneWay}"
+                        ToolTipService.ToolTip="Overdue"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsOverdue), Mode=OneWay}" />
+                </Grid>
+                <ComboBox
+                    Grid.Column="4"
+                    ItemTemplate="{StaticResource EnumOptionTemplate}"
+                    ItemsSource="{x:Bind Owner.Priorities}"
+                    SelectedItem="{x:Bind Priority, Mode=TwoWay}"
+                    Style="{StaticResource InlineComboBox}" />
+            </Grid>
+        </DataTemplate>
+
+        <!--  "Unscheduled" header above tasks without a milestone (container is disabled in code, so colours are explicit)  -->
+        <DataTemplate x:Key="TaskGroupHeaderTemplate" x:DataType="vm:TaskGroupHeaderVm">
+            <StackPanel
+                Margin="0,12,0,2"
+                Orientation="Horizontal"
+                Spacing="8">
+                <FontIcon
+                    FontSize="14"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Glyph="&#xE823;" />
+                <TextBlock
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    Text="{x:Bind Title}" />
+                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="{x:Bind CountText, Mode=OneWay}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!--  Notes: cards with title, preview, tags, updated  -->
+        <DataTemplate x:Key="NoteRowTemplate" x:DataType="vm:NoteRowVm">
+            <Border
+                Margin="0,3"
+                Padding="14,10"
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
+                    <TextBlock
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind Title, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="12,0,0,0"
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind UpdatedText, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind UpdatedTooltip, Mode=OneWay}" />
+                    <TextBlock
+                        Grid.Row="1"
+                        Grid.ColumnSpan="2"
+                        Margin="0,4,0,0"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        MaxLines="2"
+                        Text="{x:Bind Preview, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        TextWrapping="Wrap"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasPreview), Mode=OneWay}" />
+                    <ItemsControl
+                        Grid.Row="2"
+                        Grid.ColumnSpan="2"
+                        Margin="0,8,0,0"
+                        ItemTemplate="{StaticResource ChipTemplate}"
+                        ItemsPanel="{StaticResource ChipPanel}"
+                        ItemsSource="{x:Bind Tags, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <local:ListRowTemplateSelector
+            x:Key="RowTemplateSelector"
+            GroupHeaderTemplate="{StaticResource TaskGroupHeaderTemplate}"
+            IssueTemplate="{StaticResource IssueRowTemplate}"
+            NoteTemplate="{StaticResource NoteRowTemplate}"
+            TaskTemplate="{StaticResource TaskRowTemplate}" />
+    </Page.Resources>
+
+    <Grid Padding="24,16,24,12" RowDefinitions="Auto,Auto,Auto,*">
+
+        <!--  Title row  -->
+        <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <FontIcon
+                    VerticalAlignment="Center"
+                    FontSize="22"
+                    Glyph="{x:Bind ViewModel.Glyph}" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource TitleTextBlockStyle}"
+                    Text="{x:Bind ViewModel.Name, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis" />
+                <Border
+                    Padding="8,2"
+                    VerticalAlignment="Center"
+                    Background="{ThemeResource AccentFillColorDefaultBrush}"
+                    CornerRadius="10">
+                    <TextBlock
+                        FontSize="12"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                        Text="{x:Bind ViewModel.TypeName}" />
+                </Border>
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource SecondaryText}"
+                    Text="{x:Bind ViewModel.CountText, Mode=OneWay}" />
+            </StackPanel>
+            <StackPanel
+                Grid.Column="1"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button Command="{x:Bind ViewModel.NewItemCommand}" Style="{StaticResource AccentButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE710;" />
+                        <TextBlock Text="{x:Bind ViewModel.NewItemText}" />
+                    </StackPanel>
+                </Button>
+                <Button Command="{x:Bind ViewModel.NewMilestoneCommand}" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE7C1;" />
+                        <TextBlock Text="New milestone" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <!--  Filters, sort, quick filter (swapped for the bulk bar while rows are selected, so the list does not jump)  -->
+        <Grid
+            Grid.Row="1"
+            MinHeight="32"
+            Margin="0,12,0,0"
+            ColumnDefinitions="*,Auto"
+            ColumnSpacing="8"
+            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(ViewModel.HasSelection), Mode=OneWay}">
+            <StackPanel
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="12">
+                <controls:Segmented
+                    SelectedIndex="{x:Bind ViewModel.StatusFilterIndex, Mode=TwoWay}"
+                    SelectionMode="Single"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                    <controls:SegmentedItem Content="All" />
+                    <controls:SegmentedItem Content="Open" />
+                    <controls:SegmentedItem Content="In progress" />
+                    <controls:SegmentedItem Content="Resolved" />
+                    <controls:SegmentedItem Content="Closed" />
+                </controls:Segmented>
+                <CheckBox
+                    MinWidth="0"
+                    Content="Hide completed"
+                    IsChecked="{x:Bind ViewModel.HideCompleted, Mode=TwoWay}"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}" />
+                <TextBlock
+                    Style="{StaticResource SecondaryText}"
+                    Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsNotes)}" />
+            </StackPanel>
+            <StackPanel
+                Grid.Column="1"
+                Margin="12,0,0,0"
+                Orientation="Horizontal"
+                Spacing="8">
+                <ComboBox
+                    MinWidth="150"
+                    VerticalAlignment="Center"
+                    ItemTemplate="{StaticResource SortOptionTemplate}"
+                    ItemsSource="{x:Bind ViewModel.SortOptions}"
+                    SelectedItem="{x:Bind ViewModel.SelectedSort, Mode=TwoWay}"
+                    ToolTipService.ToolTip="Sort order" />
+                <TextBox
+                    x:Name="FilterBox"
+                    Width="180"
+                    VerticalAlignment="Center"
+                    PlaceholderText="Filter by title"
+                    Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                    <TextBox.KeyboardAccelerators>
+                        <KeyboardAccelerator
+                            Key="F"
+                            Invoked="FilterAccelerator_Invoked"
+                            Modifiers="Control" />
+                    </TextBox.KeyboardAccelerators>
+                </TextBox>
+            </StackPanel>
+        </Grid>
+
+        <!--  Bulk actions for the selection  -->
+        <Border
+            Grid.Row="1"
+            MinHeight="32"
+            Margin="0,12,0,0"
+            Padding="12,0"
+            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+            CornerRadius="6"
+            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasSelection), Mode=OneWay}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock
+                    Margin="0,0,16,0"
+                    VerticalAlignment="Center"
+                    FontWeight="SemiBold"
+                    Text="{x:Bind ViewModel.SelectionText, Mode=OneWay}" />
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <!--  Issues  -->
+                    <DropDownButton Content="Status" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetStatusCommand}"
+                                    CommandParameter="Open"
+                                    Text="Open" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetStatusCommand}"
+                                    CommandParameter="InProgress"
+                                    Text="In progress" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetStatusCommand}"
+                                    CommandParameter="Resolved"
+                                    Text="Resolved" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetStatusCommand}"
+                                    CommandParameter="Closed"
+                                    Text="Closed" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <!--  Tasks  -->
+                    <Button
+                        Command="{x:Bind ViewModel.MarkDoneCommand}"
+                        Content="Mark done"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}" />
+                    <Button
+                        Command="{x:Bind ViewModel.MarkNotDoneCommand}"
+                        Content="Mark not done"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}" />
+                    <DropDownButton
+                        Content="Milestone"
+                        IsEnabled="{x:Bind ViewModel.CanAssignMilestone, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Opening="MilestoneMenu_Opening" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <!--  Issues + tasks  -->
+                    <DropDownButton Content="Priority" Visibility="{x:Bind local:BindingHelpers.VisibleUnless(ViewModel.IsNotes)}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetPriorityCommand}"
+                                    CommandParameter="Low"
+                                    Text="Low" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetPriorityCommand}"
+                                    CommandParameter="Medium"
+                                    Text="Medium" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetPriorityCommand}"
+                                    CommandParameter="High"
+                                    Text="High" />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetPriorityCommand}"
+                                    CommandParameter="Critical"
+                                    Text="Critical" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <Button Command="{x:Bind ViewModel.DeleteCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE74D;" />
+                            <TextBlock Text="Delete" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Button
+                    Grid.Column="2"
+                    Padding="6"
+                    Command="{x:Bind ViewModel.ClearSelectionCommand}"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    ToolTipService.ToolTip="Clear selection">
+                    <FontIcon FontSize="12" Glyph="&#xE711;" />
+                </Button>
+            </Grid>
+        </Border>
+
+        <!--  Column headers (issues / tasks); aligned with the row grids incl. the ListViewItem padding  -->
+        <Grid
+            Grid.Row="2"
+            Margin="12,12,12,0"
+            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasRows), Mode=OneWay}">
+            <Grid ColumnDefinitions="56,*,150,140,200,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                <TextBlock Style="{StaticResource ColumnHeaderText}" Text="#" />
+                <TextBlock
+                    Grid.Column="1"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Title" />
+                <TextBlock
+                    Grid.Column="2"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Status" />
+                <TextBlock
+                    Grid.Column="3"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Priority" />
+                <TextBlock
+                    Grid.Column="4"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Labels" />
+                <TextBlock
+                    Grid.Column="5"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Updated" />
+            </Grid>
+            <Grid ColumnDefinitions="36,*,200,120,140" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}">
+                <TextBlock
+                    Grid.Column="1"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Title" />
+                <TextBlock
+                    Grid.Column="2"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Progress" />
+                <TextBlock
+                    Grid.Column="3"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Due" />
+                <TextBlock
+                    Grid.Column="4"
+                    Style="{StaticResource ColumnHeaderText}"
+                    Text="Priority" />
+            </Grid>
+        </Grid>
+
+        <!--  Rows  -->
+        <Grid Grid.Row="3" Margin="0,4,0,0">
+            <ListView
+                x:Name="RowsView"
+                ContainerContentChanging="RowsView_ContainerContentChanging"
+                DoubleTapped="RowsView_DoubleTapped"
+                IsItemClickEnabled="False"
+                ItemTemplateSelector="{StaticResource RowTemplateSelector}"
+                ItemsSource="{x:Bind ViewModel.Rows}"
+                PreviewKeyDown="RowsView_PreviewKeyDown"
+                SelectionChanged="RowsView_SelectionChanged"
+                SelectionMode="Extended"
+                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasRows), Mode=OneWay}">
+                <ListView.ItemContainerStyle>
+                    <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                        <Setter Property="ContextFlyout" Value="{StaticResource RowMenu}" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="12,0" />
+                        <Setter Property="MinHeight" Value="36" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+            </ListView>
+
+            <!--  Empty states  -->
+            <StackPanel
+                MaxWidth="360"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12"
+                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsEmpty), Mode=OneWay}">
+                <FontIcon
+                    FontSize="40"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Glyph="{x:Bind ViewModel.Glyph}" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    Text="{x:Bind ViewModel.EmptyTitle}" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="Items are stored as Markdown files in this list's folder."
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
+                <Button
+                    HorizontalAlignment="Center"
+                    Command="{x:Bind ViewModel.NewItemCommand}"
+                    Content="{x:Bind ViewModel.EmptyButtonText}"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </StackPanel>
+            <StackPanel
+                MaxWidth="360"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Spacing="12"
+                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsFilteredEmpty), Mode=OneWay}">
+                <FontIcon
+                    FontSize="40"
+                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                    Glyph="&#xE721;" />
+                <TextBlock
+                    HorizontalAlignment="Center"
+                    Style="{StaticResource SubtitleTextBlockStyle}"
+                    Text="Nothing matches" />
+                <Button
+                    HorizontalAlignment="Center"
+                    Command="{x:Bind ViewModel.ClearFilterCommand}"
+                    Content="Clear filter" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Page>

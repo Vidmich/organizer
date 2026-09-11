@@ -6,8 +6,8 @@ using Organizer.Core.Model;
 namespace Organizer.App.Services;
 
 /// <summary>
-/// <see cref="INavigationService"/> over the main window's <see cref="Frame"/>. Lists and items
-/// currently land on <see cref="PlaceholderPage"/>; tasks 07/08/09 swap in their pages here.
+/// <see cref="INavigationService"/> over the main window's <see cref="Frame"/>. Items and settings
+/// currently land on <see cref="PlaceholderPage"/>; tasks 08/09 swap in their pages here.
 /// </summary>
 public sealed class NavigationService : INavigationService
 {
@@ -32,14 +32,7 @@ public sealed class NavigationService : INavigationService
     public void NavigateToList(ItemList list)
     {
         ArgumentNullException.ThrowIfNull(list);
-        Navigate(
-            typeof(PlaceholderPage),
-            new PlaceholderContent(
-                TreeGlyphs.ForList(list.Type),
-                list.Name,
-                $"{list.Project.Name} · {list.Type} · {Plural(list.Items.Count, "item")}",
-                "The list view arrives with task 07."),
-            list);
+        Navigate(typeof(ListPage), list, list);
     }
 
     public void NavigateToItem(Item item)
@@ -101,8 +94,6 @@ public sealed class NavigationService : INavigationService
         // Pages are cheap to recreate and the tree is the navigation model; no back stack.
         frame.BackStack.Clear();
     }
-
-    private static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
 
     /// <summary>Marker for <see cref="CurrentTarget"/> while the settings page is shown.</summary>
     public sealed class SettingsTarget

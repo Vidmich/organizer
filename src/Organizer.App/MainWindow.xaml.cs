@@ -76,6 +76,12 @@ public sealed partial class MainWindow : Window
         _navigation.Attach(ContentFrame);
 
         Root.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = CommaKey, Modifiers = VirtualKeyModifiers.Control }.With(SettingsAccelerator_Invoked));
+        foreach (KeyboardAccelerator accelerator in Tree.KeyboardAccelerators)
+        {
+            // F2 / Del act on the tree only while it has focus; the list page handles its own rows.
+            accelerator.ScopeOwner = Tree;
+        }
+
         Root.Loaded += OnRootLoaded;
         ViewModel.SelectionRequested += OnSelectionRequested;
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;

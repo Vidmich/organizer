@@ -578,13 +578,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>True when the change touched <paramref name="node"/>'s own model or one of its ancestors' names.</summary>
+    /// <summary>
+    /// True when the page of <paramref name="node"/> must be re-shown: the change touched the item's own
+    /// model or one of its ancestors' names. List pages track the repository themselves (see
+    /// <see cref="ListPageViewModel"/>), so list nodes never need it.
+    /// </summary>
     private static bool Concerns(RepositoryChangedEventArgs e, TreeNodeViewModel? node) => node switch
     {
         ItemNodeVm item => ReferenceEquals(e.Item, item.Model)
             || (e.Kind is ChangeKind.ListRenamed or ChangeKind.ProjectRenamed && (ReferenceEquals(e.List, item.List.Model) || ReferenceEquals(e.Project, item.List.Model.Project))),
-        ListNodeVm list => (e.Item is null && (ReferenceEquals(e.List, list.Model) || (e.Kind == ChangeKind.ProjectRenamed && ReferenceEquals(e.Project, list.Model.Project))))
-            || (e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemRemoved or ChangeKind.ItemMoved && (ReferenceEquals(e.List, list.Model) || ReferenceEquals(e.PreviousList, list.Model))),
         _ => false,
     };
 
@@ -708,7 +710,6 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task NewItem(TreeNodeViewModel? node) => RunAsync("Create item", async () =>
     {
-        IOrganizerRepository repo = RequireRepository();
         ListNodeVm? list = ListOf(node ?? SelectedNode);
         if (list is null)
         {
@@ -716,21 +717,37 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        string? title = await _dialogs.PromptAsync($"New item in '{list.Name}'", "Title", primaryText: "Create",
-            validate: text => string.IsNullOrWhiteSpace(text) ? "Enter a title." : null);
-        if (title is null)
+        Item? item = await CreateItemAsync(list.Model, Item.CreateFor(list.Model.Type), "item");
+        if (item is null || ReferenceEquals(_navigation.CurrentTarget, list.Model))
         {
+            // Cancelled, or the list page is showing: it selects the new row itself.
             return;
         }
 
-        Item template = Item.CreateFor(list.Model.Type);
-        template.Title = title.Trim();
-        Item item = await repo.CreateItemAsync(list.Model, template);
-        ItemNodeVm? created = EnsureItemNode(list.Model, item);
         list.IsExpanded = true;
-        SelectNode(created);
-        UpdateStatus();
+        SelectNode(list.FindItem(item));
     });
+
+    /// <summary>
+    /// Prompts for a title and creates <paramref name="template"/> in <paramref name="list"/>; used by the
+    /// tree (Ctrl+N) and by the list page's buttons. Returns null when the dialog was cancelled.
+    /// </summary>
+    public async Task<Item?> CreateItemAsync(ItemList list, Item template, string noun)
+    {
+        IOrganizerRepository repo = RequireRepository();
+        string? title = await _dialogs.PromptAsync($"New {noun} in '{list.Name}'", "Title", primaryText: "Create",
+            validate: text => string.IsNullOrWhiteSpace(text) ? "Enter a title." : null);
+        if (title is null)
+        {
+            return null;
+        }
+
+        template.Title = title.Trim();
+        Item item = await repo.CreateItemAsync(list, template);
+        EnsureItemNode(list, item);
+        UpdateStatus();
+        return item;
+    }
 
     [RelayCommand]
     private void Rename(TreeNodeViewModel? node) => (node ?? SelectedNode)?.BeginEdit();
@@ -754,8 +771,9 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
         }
 
-        if (ReferenceEquals(SelectedNode, node))
+        if (ReferenceEquals(SelectedNode, node) && node is not ListNodeVm)
         {
+            // The list page follows renames itself; other pages are re-shown with the new name.
             _navigation.Refresh();
         }
     });

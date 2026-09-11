@@ -1,6 +1,8 @@
-using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Organizer.App.ViewModels;
+using Windows.UI.Text;
 
 namespace Organizer.App;
 
@@ -10,6 +12,36 @@ public static class BindingHelpers
     public static Visibility VisibleWhen(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
     public static Visibility VisibleUnless(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
+
+    /// <summary>Dims finished rows (closed issues, done tasks).</summary>
+    public static double DimWhen(bool value) => value ? 0.55 : 1.0;
+
+    public static FontWeight BoldWhen(bool value) => value ? FontWeights.SemiBold : FontWeights.Normal;
+
+    public static TextDecorations StrikeWhen(bool value) => value ? TextDecorations.Strikethrough : TextDecorations.None;
+}
+
+/// <summary>Picks the row template of the list page by row type.</summary>
+public sealed partial class ListRowTemplateSelector : DataTemplateSelector
+{
+    public DataTemplate? IssueTemplate { get; set; }
+
+    public DataTemplate? TaskTemplate { get; set; }
+
+    public DataTemplate? NoteTemplate { get; set; }
+
+    public DataTemplate? GroupHeaderTemplate { get; set; }
+
+    protected override DataTemplate? SelectTemplateCore(object item) => item switch
+    {
+        IssueRowVm => IssueTemplate,
+        TaskRowVm => TaskTemplate,
+        NoteRowVm => NoteTemplate,
+        TaskGroupHeaderVm => GroupHeaderTemplate,
+        _ => base.SelectTemplateCore(item),
+    };
+
+    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }
 
 /// <summary>Picks the tree template by node kind.</summary>

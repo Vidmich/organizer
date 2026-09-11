@@ -1,7 +1,7 @@
 ---
 id: 7
 title: List views (Issues, Tasks/Milestones, Notes)
-status: todo
+status: done
 depends: [6]
 ---
 
@@ -47,3 +47,46 @@ Editor content, global search across lists (11), drag & drop (12).
 
 ## Depends on
 06.
+
+## Implementation notes
+Done in `Organizer.App`; verified by running the app against a generated data folder (8 issues, 12 tasks incl. 2
+milestones, 3 notes, and a 1 000-issue list): inline status/priority/done edits write the `.md` files, milestone
+progress and overdue colouring update on toggle, an external edit of a task file shows up live, bulk actions and
+context menus work, the 1 000-row list sorts in well under a second and scrolls smoothly, light and dark theme.
+- `Views/ListPage` (+ `ListPageViewModel`, created per navigation with `ActivatorUtilities`, disposed in
+  `OnNavigatedFrom`). One virtualised `ListView` (`SelectionMode=Extended`) for all three list types; the row template is
+  chosen per row by `ListRowTemplateSelector` (`IssueRowVm`, `TaskRowVm`, `NoteRowVm`, `TaskGroupHeaderVm`), the header
+  toolbar switches per `ViewModel.IsIssues/IsTasks/IsNotes`. Header: glyph, name, type badge, "N items · M shown",
+  **New item** (+ **New milestone** for tasks), status chips (`CommunityToolkit.WinUI.Controls.Segmented`) or
+  **Hide completed**, sort `ComboBox`, filter box (Ctrl+F). While rows are selected the toolbar row is replaced by the
+  bulk bar (Status ▾ / Priority ▾ / Mark done / Mark not done / Milestone ▾ / Delete) so the list never jumps.
+- Rows (`ViewModels/ItemRows.cs`): mirror the `Item`; two-way bound `ComboBox`/`CheckBox` setters call
+  `ListPageViewModel.SaveRowAsync` → `SaveItemAsync`; `Refresh()` pulls the model back (guarded by `Syncing`), `Attach()`
+  re-points a row when an external reload replaced the item instance. Options for the combo boxes are `StatusOption` /
+  `PriorityOption` (`ListOptions`, with colour swatches); relative times via `ListOptions.Relative`.
+- Tasks view is a flat list built by `BuildTaskRows`: milestones (sorted) each followed by their visible children, then a
+  disabled `TaskGroupHeaderVm` row "Unscheduled" and the tasks without a (known) milestone. Milestone rows carry the
+  progress bar; child rows are indented. Filter/Hide-completed keep a milestone visible while any child matches.
+- View updates: `ApplyView(reset)` recomputes the desired rows; sort/filter changes replace the collection, repository
+  events and inline edits go through `Reconcile` (remove / move / insert only) so scroll position and selection survive.
+  The page VM subscribes to `IOrganizerRepository.Changed` itself (posted to the UI thread); `MainViewModel` no longer
+  re-navigates the list page on item changes (`Concerns` → false for list nodes, rename of a list only updates the title).
+- Sort/filter state per list folder is cached for the session (`ListPageViewModel.StateCache`).
+- Row context menu is one shared `MenuFlyout` on the `ListViewItem` container, filled in `RowMenu_Opening` (Open, Status ▸ /
+  Priority ▸ or Mark done / Set milestone ▸ / Priority ▸, Copy link, Open file, Show in Explorer, Delete); right-clicking
+  a row outside the selection selects it, and the bulk commands act on the selection.
+- Keyboard: Enter opens (tree selection → item page), Del deletes (confirm), Space toggles Done, Ctrl+A selects all
+  (ListView), Ctrl+N creates in the current list via `MainViewModel.NewItem` → `CreateItemAsync`, which the list page also
+  uses; a new item is revealed and focused in the list instead of navigating to it when the list page is showing.
+- `MainWindow`: the tree's F2/Del accelerators are now scoped to the tree (`ScopeOwner`), so they don't fire while the
+  list has focus; `KeyboardAcceleratorPlacementMode=Hidden` on the root removes the stray "Ctrl+N" hover tooltip.
+- WinUI notes: `ListViewItem` swallows Enter, so the page uses `PreviewKeyDown`; a transparent `Grid` in a row is not
+  hit-testable for right-click, so the `ContextFlyout` lives on the container style; generic types can't be `x:DataType`,
+  hence the non-generic `EnumOption` hierarchy.
+Hooks for later tasks:
+- 08: `ListPageViewModel.Open` → `MainViewModel.SelectPath(row.Path)`; the editor is reached through tree selection, so
+  `INavigationService.NavigateToItem` remains the single entry point. After an editor save the list updates through the
+  `ItemChanged` event (row `Refresh` + `Reconcile`).
+- 11: `ItemRowVm.MatchesFilter` is the per-row text match (title, #id, tags, labels, note body) if search wants to reuse it.
+- 12: `ListPageViewModel.Rows` is the display order; manual reorder should call `IOrganizerRepository.ReorderAsync` and
+  the `ItemsReordered` event already re-sorts the view when the "Manual order" sort is active.
