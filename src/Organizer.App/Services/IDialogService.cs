@@ -23,5 +23,8 @@ public interface IDialogService
     /// <summary>"Save changes?" with Save / Don't save / Cancel.</summary>
     Task<SaveChoice> AskSaveAsync(string title, string message);
 
+    /// <summary>System folder picker. Returns the chosen folder's path, or null when cancelled.</summary>
+    Task<string?> PickFolderAsync(string? initialFolder = null);
+
     Task ShowErrorAsync(string title, string message);
 }

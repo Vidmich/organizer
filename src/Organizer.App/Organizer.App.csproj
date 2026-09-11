@@ -21,6 +21,8 @@
 
   <ItemGroup>
     <Content Include="Assets\**" />
+    <!-- Shown from Settings ▸ About. -->
+    <Content Include="..\..\docs\data-folder.md" Link="docs\data-folder.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

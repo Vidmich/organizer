@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="Organizer.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+
+    <Page.Resources>
+        <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+            <Setter Property="Margin" Value="0,16,0,4" />
+        </Style>
+        <Style x:Key="CompactToggle" TargetType="ToggleSwitch">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="OnContent" Value="" />
+            <Setter Property="OffContent" Value="" />
+        </Style>
+        <Style x:Key="ButtonIcon" TargetType="FontIcon">
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+    </Page.Resources>
+
+    <ScrollViewer Padding="32,24">
+        <StackPanel MaxWidth="900" HorizontalAlignment="Stretch" Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <FontIcon FontSize="28" Glyph="&#xE713;" />
+                <TextBlock VerticalAlignment="Center" Style="{StaticResource TitleTextBlockStyle}" Text="Settings" />
+            </StackPanel>
+            <TextBlock
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Changes are saved as you make them."
+                TextWrapping="Wrap" />
+
+            <!--  Appearance  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="Appearance" />
+            <controls:SettingsCard Description="System follows the Windows setting." Header="Theme">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE790;" />
+                </controls:SettingsCard.HeaderIcon>
+                <RadioButtons
+                    x:Name="ThemeChoice"
+                    MaxColumns="3"
+                    SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
+                    <x:String>System</x:String>
+                    <x:String>Light</x:String>
+                    <x:String>Dark</x:String>
+                </RadioButtons>
+            </controls:SettingsCard>
+
+            <!--  Data  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="Data" />
+            <controls:SettingsExpander
+                Description="{x:Bind ViewModel.DataPath, Mode=OneWay}"
+                Header="Data folder"
+                IsExpanded="True">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE8B7;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="BrowseButton" Command="{x:Bind ViewModel.BrowseDataFolderCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Style="{StaticResource ButtonIcon}" Glyph="&#xE8DA;" />
+                            <TextBlock Text="Browse…" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{x:Bind ViewModel.OpenDataFolderCommand}" ToolTipService.ToolTip="Open in Explorer">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Style="{StaticResource ButtonIcon}" Glyph="&#xEC50;" />
+                            <TextBlock Text="Open" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard
+                        Description="{x:Bind ViewModel.DataSummary, Mode=OneWay}"
+                        Header="Contents" />
+                    <controls:SettingsCard
+                        Description="Switching to another folder keeps the existing data where it is. Every project, list and item is a folder or a Markdown file in there; see About ▸ Data folder layout."
+                        Header="How it is stored" />
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <!--  MCP server  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="MCP server" />
+            <controls:SettingsExpander
+                Description="Lets MCP clients such as Claude Desktop or Claude Code read and edit your projects. Local connections only."
+                Header="Enable MCP server"
+                IsExpanded="True">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE968;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <ToggleSwitch
+                    x:Name="McpToggle"
+                    IsOn="{x:Bind ViewModel.McpEnabled, Mode=TwoWay}"
+                    Style="{StaticResource CompactToggle}" />
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard Header="Status">
+                        <controls:SettingsCard.Description>
+                            <TextBlock
+                                x:Name="McpStatus"
+                                IsTextSelectionEnabled="True"
+                                Text="{x:Bind ViewModel.McpStatusText, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </controls:SettingsCard.Description>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Description="1024–65535. Apply restarts the server when it is running." Header="Port">
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <NumberBox
+                                    x:Name="PortBox"
+                                    MinWidth="120"
+                                    AcceptsExpression="False"
+                                    LargeChange="100"
+                                    SmallChange="1"
+                                    SpinButtonPlacementMode="Compact"
+                                    Value="{x:Bind ViewModel.PortValue, Mode=TwoWay}" />
+                                <Button
+                                    x:Name="ApplyPortButton"
+                                    Command="{x:Bind ViewModel.ApplyPortCommand}"
+                                    Content="Apply"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="PortError"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.PortError, Mode=OneWay}"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.HasPortError, Mode=OneWay}" />
+                        </StackPanel>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Client configuration">
+                        <controls:SettingsCard.Description>
+                            <TextBlock IsTextSelectionEnabled="True" TextWrapping="Wrap">
+                                <Run Text="Add the server to your client's mcpServers as" />
+                                <Run FontFamily="Consolas" Text="{x:Bind ViewModel.McpUrl, Mode=OneWay}" />
+                            </TextBlock>
+                        </controls:SettingsCard.Description>
+                        <Button x:Name="CopyConfigButton" Command="{x:Bind ViewModel.CopyClientConfigCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Style="{StaticResource ButtonIcon}" Glyph="&#xE8C8;" />
+                                <TextBlock Text="Copy client config" />
+                            </StackPanel>
+                        </Button>
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+
+            <!--  Startup & tray  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="Startup &amp; tray" />
+            <controls:SettingsCard Description="Only the tray icon is shown until you open the window." Header="Start minimized to tray">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE7E8;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind ViewModel.StartMinimized, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
+            </controls:SettingsCard>
+            <controls:SettingsCard Description="The close button hides the window; the MCP server keeps running. Exit from the tray menu." Header="Minimize to tray on close">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE8BB;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
+            </controls:SettingsCard>
+            <controls:SettingsCard Description="Adds Organizer to the Run entries of your Windows account." Header="Run at Windows startup" IsEnabled="{x:Bind ViewModel.CanChangeRunAtStartup, Mode=OneWay}">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE7E8;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="RunAtStartupToggle" IsOn="{x:Bind ViewModel.RunAtStartup, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
+            </controls:SettingsCard>
+
+            <!--  Editor  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="Editor" />
+            <controls:SettingsCard Description="Saves an item two seconds after the last change. Ctrl+S always saves right away." Header="Autosave">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE74E;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="AutosaveToggle" IsOn="{x:Bind ViewModel.Autosave, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
+            </controls:SettingsCard>
+
+            <!--  About  -->
+            <TextBlock Style="{StaticResource SectionHeader}" Text="About" />
+            <controls:SettingsExpander Description="{x:Bind ViewModel.Version}" Header="Organizer">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE946;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard Description="How projects, lists and items map to folders and Markdown files." Header="Data folder layout">
+                        <Button Command="{x:Bind ViewModel.OpenDataLayoutDocumentCommand}" Content="Open document" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Description="{x:Bind ViewModel.LogsFolder}" Header="Logs">
+                        <Button Command="{x:Bind ViewModel.OpenLogsFolderCommand}" Content="Open folder" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Description="{x:Bind ViewModel.SettingsFile}" Header="Settings file">
+                        <Button Command="{x:Bind ViewModel.ShowSettingsFileCommand}" Content="Show in Explorer" />
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

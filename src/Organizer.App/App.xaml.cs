@@ -6,6 +6,7 @@ using Organizer.App.Logging;
 using Organizer.App.Services;
 using Organizer.App.ViewModels;
 using Organizer.Core.Settings;
+using Organizer.Mcp.Hosting;
 
 namespace Organizer.App;
 
@@ -50,7 +51,7 @@ public partial class App : Application
         _logger.LogInformation("Organizer {Version} starting", MainViewModel.Version);
         try
         {
-            // 1. settings  2. window (theme, placement)  3. data folder + repository + watcher  4. MCP (task 10)
+            // 1. settings  2. window (theme, placement)  3. data folder + repository + watcher  4. MCP server
             await Services.GetRequiredService<ISettingsService>().LoadAsync();
             _window = Services.GetRequiredService<MainWindow>();
             _window.Closed += (_, _) => _logger.LogInformation("Main window closed");
@@ -122,7 +123,9 @@ public partial class App : Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();
 
-        // Task 10 registers the MCP host here.
+        // MCP: the controller follows the settings; task 10 replaces the placeholder host with the real one.
+        services.AddSingleton<IMcpServerHost, PlaceholderMcpServerHost>();
+        services.AddSingleton<McpController>();
 
         return services.BuildServiceProvider();
     }

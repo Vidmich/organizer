@@ -7,6 +7,7 @@ using Organizer.App.Services;
 using Organizer.Core;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
+using Organizer.Mcp.Hosting;
 using Organizer.Core.Storage;
 
 namespace Organizer.App.ViewModels;
@@ -27,6 +28,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly INavigationService _navigation;
     private readonly IDialogService _dialogs;
     private readonly IUiDispatcher _dispatcher;
+    private readonly McpController _mcp;
     private readonly ILogger<MainViewModel> _logger;
 
     private IOrganizerRepository? _repository;
@@ -50,7 +52,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial string StatusText { get; set; } = "";
 
-    /// <summary>Status bar text for the MCP server; task 10's host updates it.</summary>
+    /// <summary>Status bar text for the MCP server, following <see cref="McpController.Status"/>.</summary>
     [ObservableProperty]
     public partial string McpStatusText { get; set; } = "MCP: off";
 
@@ -67,6 +69,7 @@ public sealed partial class MainViewModel : ObservableObject
         INavigationService navigation,
         IDialogService dialogs,
         IUiDispatcher dispatcher,
+        McpController mcp,
         ILogger<MainViewModel> logger)
     {
         _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
@@ -74,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject
         _navigation = navigation ?? throw new ArgumentNullException(nameof(navigation));
         _dialogs = dialogs ?? throw new ArgumentNullException(nameof(dialogs));
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _mcp = mcp ?? throw new ArgumentNullException(nameof(mcp));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -105,14 +109,15 @@ public sealed partial class MainViewModel : ObservableObject
         AppSettings s = _settings.Current;
         _pendingExpanded = new HashSet<string>(s.ExpandedPaths, StringComparer.Ordinal);
         _pendingSelection = s.LastSelectedPath;
-        UpdateMcpStatus();
+        UpdateMcpStatus(_mcp.Status);
 
         _settings.Changed += OnSettingsChanged;
         _workspace.Changed += OnWorkspaceChanged;
         _workspace.SyncFailed += OnSyncFailed;
+        _mcp.StatusChanged += OnMcpStatusChanged;
 
         await OpenWorkspaceAsync(s.DataPath);
-        // Task 10: start the MCP host here when settings say so.
+        await _mcp.StartAsync();
     }
 
     /// <summary>Flushes pending settings and closes the data folder. Called from the window's Closing handler.</summary>
@@ -125,6 +130,8 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.Changed -= OnSettingsChanged;
         _workspace.Changed -= OnWorkspaceChanged;
         _workspace.SyncFailed -= OnSyncFailed;
+        _mcp.StatusChanged -= OnMcpStatusChanged;
+        await _mcp.ShutdownAsync();
         _workspace.Close();
     }
 
@@ -171,7 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (e.Contains(nameof(AppSettings.McpEnabled)) || e.Contains(nameof(AppSettings.McpPort)))
         {
-            UpdateMcpStatus();
+            UpdateMcpStatus(_mcp.Status);
         }
 
         if (e.Contains(nameof(AppSettings.DataPath)) && !PathGuard.PathComparer.Equals(_workspace.DataPath, e.Current.DataPath))
@@ -182,11 +189,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
     });
 
-    private void UpdateMcpStatus()
+    private void OnMcpStatusChanged(object? sender, McpServerStatus status) => _dispatcher.Post(() => UpdateMcpStatus(status));
+
+    private void UpdateMcpStatus(McpServerStatus status) => McpStatusText = status.State switch
     {
-        AppSettings s = _settings.Current;
-        McpStatusText = s.McpEnabled ? $"MCP: enabled, not running (port {s.McpPort})" : "MCP: off";
-    }
+        McpServerState.Running => $"MCP: listening on :{status.Port}",
+        McpServerState.Starting => $"MCP: starting on :{status.Port}",
+        McpServerState.Error => "MCP: error",
+        _ => _settings.Current.McpEnabled ? "MCP: stopped" : "MCP: off",
+    };
 
     // ----- tree building ------------------------------------------------------------------------
 

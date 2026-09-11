@@ -1,7 +1,7 @@
 ---
 id: 9
 title: Settings page
-status: todo
+status: done
 depends: [5, 6, 10]
 ---
 
@@ -50,3 +50,41 @@ Per-list or per-project settings.
 
 ## Depends on
 05, 06, 10.
+
+## Implementation notes
+Done in `Organizer.App` (+ the host contract in `Organizer.Mcp`); verified by driving the app against a scratch
+data folder: theme applied immediately and persisted, MCP toggle / port Apply / Copy client config, inline port
+validation, data folder switch through the system picker (empty folder got `No project`, tree and counts followed,
+switching back showed the old projects), startup toggles, Run at Windows startup written to and removed from the
+`Run` key, Autosave toggle, About links; all values survived a restart.
+- `Views/SettingsPage` + `SettingsViewModel` (created per navigation, disposed on leave, `INavigationGuard` that
+  always allows leaving). Built from `SettingsCard` / `SettingsExpander`; sections Appearance (`RadioButtons`),
+  Data (path, Browse…, Open, contents summary from the repository), MCP server (toggle, status, port `NumberBox` +
+  Apply, client configuration + Copy), Startup & tray, Editor (Autosave), About (version, data folder layout
+  document, logs folder, settings file).
+- Every change is saved right away through `ISettingsService.UpdateAsync`; the view model follows
+  `ISettingsService.Changed`, so the editor's Autosave menu and the settings page stay in sync. A failed save
+  shows a message and reloads the values in effect.
+- Data folder: `IDialogService.PickFolderAsync` uses `Microsoft.Windows.Storage.Pickers.FolderPicker` (works
+  unpackaged, keyed by the window id). The path is normalised with `SettingsValidator.TryNormalizeDataPath`,
+  confirmed ("Switch to this folder? Existing data stays where it is."), then saved; `MainViewModel` already
+  reopens the workspace on a `DataPath` change (task 06) and the store creates the folder and `No project`.
+- MCP: `Organizer.Mcp.Hosting.IMcpServerHost` (`Status`, `StatusChanged`, `StartAsync(port)`, `StopAsync`),
+  `McpServerStatus` (`Stopped | Starting | Running | Error`, port, error text, `Url`) and `McpEndpoint`
+  (`http://localhost:{port}/mcp`, `ClientConfigJson`). `Services/McpController` applies the settings to the host
+  (start on launch when enabled, stop when disabled, restart when the port changes) and feeds the status bar
+  (`MainViewModel.McpStatusText`) and the settings page. Until task 10 the host is `PlaceholderMcpServerHost`,
+  which reports `Error: The MCP server is not built yet (task 10)` when enabled.
+- Port: the `NumberBox` has no min/max so an out-of-range value shows the inline error from
+  `SettingsValidator.ValidatePort` and disables Apply; Apply is enabled only for a valid, changed port.
+- Run at Windows startup: `Services/StartupRegistration` reads/writes `HKCU\...\CurrentVersion\Run\Organizer`
+  (`"<exe path>"`); the registry is the source of truth, an entry pointing at another executable counts as off.
+- `docs/data-folder.md` (new) describes the folder layout and file format; it is copied next to the executable
+  (`docs\data-folder.md`) and opened from About (`ShellLauncher.OpenTextFile`, Notepad when `.md` has no handler).
+- `PlaceholderPage` is gone; `NavigationService.NavigateToSettings` shows the real page.
+Hooks for later tasks:
+- 10: implement `IMcpServerHost` in `Organizer.Mcp` and replace the `PlaceholderMcpServerHost` registration in
+  `App.ConfigureServices`; `McpController` and both status displays need no change. Report port-in-use as
+  `McpServerState.Error` with a message.
+- 13: `StartMinimized` / `MinimizeToTray` are already editable; the tray tooltip can use `McpController.Status`.
+  The Run entry starts the app without arguments, so `StartMinimized` decides whether the window shows.

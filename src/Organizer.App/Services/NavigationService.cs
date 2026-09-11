@@ -5,10 +5,7 @@ using Organizer.Core.Model;
 
 namespace Organizer.App.Services;
 
-/// <summary>
-/// <see cref="INavigationService"/> over the main window's <see cref="Frame"/>. Settings still
-/// land on <see cref="PlaceholderPage"/>; task 09 swaps in its page here.
-/// </summary>
+/// <summary><see cref="INavigationService"/> over the main window's <see cref="Frame"/>.</summary>
 public sealed class NavigationService : INavigationService
 {
     private static readonly NavigationTransitionInfo Transition = new SuppressNavigationTransitionInfo();
@@ -54,11 +51,7 @@ public sealed class NavigationService : INavigationService
         return true;
     }
 
-    public void NavigateToSettings() =>
-        Navigate(
-            typeof(PlaceholderPage),
-            new PlaceholderContent(TreeGlyphs.Settings, "Settings", "Theme, data folder, MCP server, startup", "The settings page arrives with task 09."),
-            SettingsTarget.Instance);
+    public void NavigateToSettings() => Navigate(typeof(SettingsPage), null, SettingsTarget.Instance);
 
     public void Refresh()
     {

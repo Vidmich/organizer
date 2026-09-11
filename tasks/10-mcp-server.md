@@ -14,6 +14,9 @@ Expose the Organizer data to MCP clients over HTTP from inside the running app, 
 
 ### Host
 - `McpServerHost : IHostedService`-like class with `StartAsync(port)`, `StopAsync()`, `Status` (Stopped/Starting/Running/Error), `StatusChanged` event.
+  - The contract already exists from task 09: implement `Organizer.Mcp.Hosting.IMcpServerHost` (`McpServerStatus`,
+    `McpEndpoint`) and swap the `PlaceholderMcpServerHost` registration in `App.ConfigureServices`; the app-side
+    `McpController` (settings → start/stop/restart) and the status displays are done.
 - Built on `WebApplication.CreateSlimBuilder` + `ModelContextProtocol.AspNetCore` (`AddMcpServer().WithHttpTransport().WithTools<...>()`, `MapMcp("/mcp")`).
 - Binds to `http://127.0.0.1:{port}` only (loopback; no remote access in v1).
 - `GET /health` returns `{ status, version, dataPath, projects }`.

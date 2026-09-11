@@ -1,0 +1,71 @@
+# Organizer data folder
+
+Everything Organizer knows lives in one folder of plain files (default: `Documents\Organizer`; change it in
+Settings ▸ Data). The folder tree mirrors the tree in the app, so it can be browsed, edited, versioned and
+synced with any tool. The app watches the folder and picks up outside changes while it runs.
+
+## Layout
+
+```
+<data folder>/
+  No project/                 default project, always present
+    _project.md               optional: description, created
+    Issues/
+      _list.md                front matter: type: issues, nextId: 13, created
+      0001-login-fails.md
+      0012-crash-on-start.md
+    Tasks/
+      _list.md                type: tasks
+      0001-release-1-0.md     milestone
+      0002-write-docs.md      parent: 1
+    Notes/
+      _list.md                type: notes
+      0001-meeting-2026-09-11.md
+  My other project/
+    ...
+```
+
+- A **project** is a folder directly under the data folder; the folder name is the project name.
+- A **list** is a folder inside a project. Its `_list.md` says which kind it is (`issues`, `tasks` or `notes`)
+  and holds the next item id. A project may have several lists of the same kind. Without `_list.md` the kind
+  is inferred from the folder name (`Issues`, `Tasks`, `Notes`; anything else is notes).
+- An **item** is one Markdown file `NNNN-slug.md` in a list folder: the id (4+ digits) and a slug made from
+  the title. The id in the front matter is authoritative; the file is renamed when the title changes.
+- Folders whose name starts with `.` and files that are not `NNNN-….md` (or that start with `_`) are ignored,
+  so attachments and images can live next to the items and be linked from their bodies with relative links
+  (`![sketch](sketch.png)`).
+
+## Item file
+
+```markdown
+---
+id: 12
+title: Crash on start
+status: open            # issues: open, in-progress, resolved, closed
+priority: high          # issues and tasks: low, medium, high, critical
+labels: [ui, urgent]    # issues
+done: false             # tasks
+due: 2026-10-01         # tasks, optional
+parent: 1               # tasks, optional: id of the milestone in the same list
+milestone: true         # tasks, optional
+tags: []
+order: 3
+created: 2026-09-11T10:15:00+02:00
+updated: 2026-09-11T10:20:00+02:00
+---
+
+Markdown body. GitHub-style extras (tables, task lists, strikethrough, footnotes) are rendered in the preview.
+```
+
+Unknown front-matter keys are kept when Organizer saves the file. Line endings are preserved.
+
+## Links
+
+`organizer://Project/List/12` addresses an item (copy it from the editor's ⋯ menu); such links in an item body
+select that item when clicked in the preview. `http(s)` and `mailto` links open in the default browser or mail
+client, relative links open the file next to the item.
+
+## Settings and logs
+
+`%LOCALAPPDATA%\Organizer\settings.json` holds the app settings (theme, data folder, MCP server, startup);
+`%LOCALAPPDATA%\Organizer\logs` the log files. Neither is part of the data folder.

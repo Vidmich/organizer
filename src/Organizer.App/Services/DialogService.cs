@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.Storage.Pickers;
 
 namespace Organizer.App.Services;
 
@@ -92,6 +93,23 @@ public sealed class DialogService : IDialogService
             ContentDialogResult.Secondary => SaveChoice.Discard,
             _ => SaveChoice.Cancel,
         };
+    }
+
+    public async Task<string?> PickFolderAsync(string? initialFolder = null)
+    {
+        XamlRoot root = XamlRoot ?? throw new InvalidOperationException("No window to show the picker for.");
+        var picker = new FolderPicker(root.ContentIslandEnvironment.AppWindowId)
+        {
+            ViewMode = PickerViewMode.List,
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+        };
+        if (!string.IsNullOrEmpty(initialFolder) && Directory.Exists(initialFolder))
+        {
+            picker.SuggestedFolder = initialFolder;
+        }
+
+        PickFolderResult? result = await picker.PickSingleFolderAsync();
+        return string.IsNullOrEmpty(result?.Path) ? null : result.Path;
     }
 
     public async Task ShowErrorAsync(string title, string message)

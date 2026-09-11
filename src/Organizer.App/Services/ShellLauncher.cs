@@ -27,6 +27,20 @@ public static class ShellLauncher
         Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
     }
 
+    /// <summary>Opens a text file with its default application, or in Notepad when the type has none (e.g. <c>.md</c>).</summary>
+    public static void OpenTextFile(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{path}\"") { UseShellExecute = true });
+        }
+    }
+
     /// <summary>Opens a web or mail link in the default browser / mail client. Other schemes are refused.</summary>
     public static void OpenUrl(Uri url)
     {
