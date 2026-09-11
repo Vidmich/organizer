@@ -38,9 +38,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var projects = await Store.LoadAllAsync(ct).ConfigureAwait(false);
-            Volatile.Write(ref _projects, [.. projects]);
-            IsLoaded = true;
+            await LoadCoreAsync(ct).ConfigureAwait(false);
         }
         finally
         {
@@ -48,6 +46,13 @@ public sealed class OrganizerRepository : IOrganizerRepository
         }
 
         Raise(new RepositoryChangedEventArgs(ChangeKind.Reset));
+    }
+
+    private async Task LoadCoreAsync(CancellationToken ct)
+    {
+        var projects = await Store.LoadAllAsync(ct).ConfigureAwait(false);
+        Volatile.Write(ref _projects, [.. projects]);
+        IsLoaded = true;
     }
 
     public Project? FindProject(string name) =>
@@ -176,6 +181,209 @@ public sealed class OrganizerRepository : IOrganizerRepository
         await Locked(() => Store.ReorderAsync(list, newOrder, ct), ct).ConfigureAwait(false);
         Raise(new RepositoryChangedEventArgs(ChangeKind.ItemsReordered, list.Project, list));
     }
+
+    // ---------------------------------------------------------------- external changes
+
+    public async Task SyncAsync(IReadOnlyCollection<string> changedPaths, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(changedPaths);
+        var events = new List<RepositoryChangedEventArgs>();
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!IsLoaded)
+            {
+                return;
+            }
+
+            await new ExternalSync(this, events).RunAsync(changedPaths, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        foreach (var e in events)
+        {
+            Raise(e);
+        }
+    }
+
+    /// <summary>One batch of watcher paths applied to the model. Runs under the gate.</summary>
+    private sealed class ExternalSync(OrganizerRepository repo, List<RepositoryChangedEventArgs> events)
+    {
+        private readonly HashSet<string> _reloadedProjects = new(PathGuard.PathComparer);
+        private readonly HashSet<string> _reloadedLists = new(PathGuard.PathComparer);
+
+        public async Task RunAsync(IReadOnlyCollection<string> paths, CancellationToken ct)
+        {
+            string root = repo.Store.RootPath;
+            var infos = paths
+                .Select(p => DataPath.Classify(root, p))
+                .Where(i => i.Kind != DataPathKind.Ignored)
+                .DistinctBy(i => i.Path, PathGuard.PathComparer)
+                // Shallow first so a reloaded subtree swallows the events of its children; within a
+                // kind, paths that exist before ones that vanished so a rename shows up as one change.
+                .OrderBy(i => i.Kind)
+                .ThenByDescending(i => Path.Exists(i.Path))
+                .ToList();
+
+            foreach (var info in infos)
+            {
+                ct.ThrowIfCancellationRequested();
+                switch (info.Kind)
+                {
+                    case DataPathKind.ProjectFolder:
+                        await SyncProjectAsync(info.Path, ct).ConfigureAwait(false);
+                        break;
+                    case DataPathKind.ProjectMetadata:
+                        await SyncProjectAsync(info.ProjectPath!, ct).ConfigureAwait(false);
+                        break;
+                    case DataPathKind.ListFolder:
+                    case DataPathKind.ListMetadata:
+                        await SyncListAsync(info.ProjectPath!, info.ListPath!, ct).ConfigureAwait(false);
+                        break;
+                    case DataPathKind.ItemFile:
+                        await SyncItemAsync(info, ct).ConfigureAwait(false);
+                        break;
+                }
+
+                if (events.Any(e => e.Kind == ChangeKind.Reset))
+                {
+                    return;
+                }
+            }
+        }
+
+        private async Task SyncProjectAsync(string projectPath, CancellationToken ct)
+        {
+            if (!_reloadedProjects.Add(projectPath))
+            {
+                return;
+            }
+
+            var project = repo.FindProjectByPath(projectPath);
+            if (project is null)
+            {
+                var added = await repo.Store.LoadProjectAsync(projectPath, ct).ConfigureAwait(false);
+                if (added is not null)
+                {
+                    Volatile.Write(ref repo._projects, Sorted([.. repo._projects, added]));
+                    Add(ChangeKind.ProjectAdded, added);
+                }
+
+                return;
+            }
+
+            if (await repo.Store.ReloadProjectAsync(project, ct).ConfigureAwait(false))
+            {
+                Volatile.Write(ref repo._projects, Sorted(repo._projects));
+                Add(ChangeKind.StructureChanged, project);
+                return;
+            }
+
+            if (project.IsDefault)
+            {
+                // The store recreates the default project on a full load; nothing smaller will do.
+                repo._logger.LogWarning("Default project folder disappeared; reloading everything");
+                events.Clear();
+                await repo.LoadCoreAsync(ct).ConfigureAwait(false);
+                events.Add(new RepositoryChangedEventArgs(ChangeKind.Reset) { IsExternal = true });
+                return;
+            }
+
+            Volatile.Write(ref repo._projects, repo._projects.Where(p => !ReferenceEquals(p, project)).ToArray());
+            Add(ChangeKind.ProjectRemoved, project);
+        }
+
+        private async Task SyncListAsync(string projectPath, string listPath, CancellationToken ct)
+        {
+            if (_reloadedProjects.Contains(projectPath) || !_reloadedLists.Add(listPath))
+            {
+                return;
+            }
+
+            var project = repo.FindProjectByPath(projectPath);
+            if (project is null)
+            {
+                await SyncProjectAsync(projectPath, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var list = FindListByPath(project, listPath);
+            if (list is null)
+            {
+                var added = await repo.Store.LoadListAsync(project, listPath, ct).ConfigureAwait(false);
+                if (added is not null)
+                {
+                    Add(ChangeKind.ListAdded, project, added);
+                }
+
+                return;
+            }
+
+            var reloaded = await repo.Store.ReloadListAsync(list, ct).ConfigureAwait(false);
+            if (reloaded is null)
+            {
+                Add(ChangeKind.ListRemoved, project, list);
+            }
+            else if (ReferenceEquals(reloaded, list))
+            {
+                Add(ChangeKind.StructureChanged, project, list);
+            }
+            else
+            {
+                Add(ChangeKind.ListRemoved, project, list);
+                Add(ChangeKind.ListAdded, project, reloaded);
+            }
+        }
+
+        private async Task SyncItemAsync(DataPathInfo info, CancellationToken ct)
+        {
+            if (_reloadedProjects.Contains(info.ProjectPath!) || _reloadedLists.Contains(info.ListPath!))
+            {
+                return;
+            }
+
+            var project = repo.FindProjectByPath(info.ProjectPath!);
+            var list = project is null ? null : FindListByPath(project, info.ListPath!);
+            if (project is null || list is null)
+            {
+                await SyncListAsync(info.ProjectPath!, info.ListPath!, ct).ConfigureAwait(false);
+                return;
+            }
+
+            var result = await repo.Store.ReloadItemAsync(list, info.Path, ct).ConfigureAwait(false);
+            switch (result.Kind)
+            {
+                case ItemReloadKind.Added:
+                    Add(ChangeKind.ItemAdded, project, list, result.Item);
+                    break;
+                case ItemReloadKind.Changed:
+                    events.Add(new RepositoryChangedEventArgs(ChangeKind.ItemChanged, project, list, result.Item)
+                    {
+                        PreviousItem = result.Previous,
+                        IsExternal = true,
+                    });
+                    break;
+                case ItemReloadKind.Removed:
+                    Add(ChangeKind.ItemRemoved, project, list, result.Previous);
+                    break;
+                case ItemReloadKind.Unreadable:
+                    repo._logger.LogWarning("Ignoring unreadable item file {File}", info.Path);
+                    break;
+            }
+        }
+
+        private void Add(ChangeKind kind, Project? project, ItemList? list = null, Item? item = null) =>
+            events.Add(new RepositoryChangedEventArgs(kind, project, list, item) { IsExternal = true });
+
+        private static ItemList? FindListByPath(Project project, string path) =>
+            project.Lists.FirstOrDefault(l => l.Path.Equals(path, PathGuard.PathComparison));
+    }
+
+    private Project? FindProjectByPath(string path) =>
+        Projects.FirstOrDefault(p => p.Path.Equals(path, PathGuard.PathComparison));
 
     // ---------------------------------------------------------------- helpers
 

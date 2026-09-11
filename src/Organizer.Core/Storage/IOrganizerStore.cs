@@ -60,4 +60,23 @@ public interface IOrganizerStore
 
     /// <summary>Applies a new manual order. Only items whose order actually changed are rewritten.</summary>
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+
+    // ---------------------------------------------------------------- reloading after external changes
+
+    /// <summary>
+    /// Re-reads a project folder into the same instance after it changed on disk: metadata, folder
+    /// name casing, lists added/removed/reloaded. Unchanged items keep their instances. Returns
+    /// false, leaving the instance untouched, when the folder no longer exists.
+    /// </summary>
+    Task<bool> ReloadProjectAsync(Project project, CancellationToken ct = default);
+
+    /// <summary>
+    /// Re-reads a list folder after it changed on disk. Returns the same instance updated in place;
+    /// a new instance (the old one removed from the project) when the list type changed; or null
+    /// (list removed from the project, items detached) when the folder no longer exists.
+    /// </summary>
+    Task<ItemList?> ReloadListAsync(ItemList list, CancellationToken ct = default);
+
+    /// <summary>Reconciles one item file with <paramref name="list"/>: adds, replaces or removes the matching item.</summary>
+    Task<ItemReload> ReloadItemAsync(ItemList list, string filePath, CancellationToken ct = default);
 }

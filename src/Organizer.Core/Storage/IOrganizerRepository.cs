@@ -19,6 +19,12 @@ public enum ChangeKind
     /// <summary><see cref="RepositoryChangedEventArgs.Item"/> is the new item, <see cref="RepositoryChangedEventArgs.PreviousItem"/> the detached original.</summary>
     ItemMoved,
     ItemsReordered,
+    /// <summary>
+    /// A project or list subtree was reloaded from disk after an external change; consumers should
+    /// rebuild that node. <see cref="RepositoryChangedEventArgs.List"/> is null when the whole
+    /// project was reloaded. Unchanged items keep their instances.
+    /// </summary>
+    StructureChanged,
 }
 
 public sealed class RepositoryChangedEventArgs : EventArgs
@@ -41,7 +47,11 @@ public sealed class RepositoryChangedEventArgs : EventArgs
 
     public Item? Item { get; }
 
-    /// <summary>For <see cref="ChangeKind.ItemMoved"/>: the original item (already detached).</summary>
+    /// <summary>
+    /// For <see cref="ChangeKind.ItemMoved"/>: the original item (already detached). For an external
+    /// <see cref="ChangeKind.ItemChanged"/>: the instance that was replaced (still attached, see
+    /// <see cref="IOrganizerStore.ReloadItemAsync"/>).
+    /// </summary>
     public Item? PreviousItem { get; init; }
 
     /// <summary>For <see cref="ChangeKind.ItemMoved"/>: the list the item came from.</summary>
@@ -49,6 +59,9 @@ public sealed class RepositoryChangedEventArgs : EventArgs
 
     /// <summary>For renames: the name before the change.</summary>
     public string? PreviousName { get; init; }
+
+    /// <summary>True when the change was detected on disk (file watcher) rather than made through this repository.</summary>
+    public bool IsExternal { get; init; }
 
     public override string ToString() => $"{Kind} {Project?.Name}/{List?.Name}/{Item}";
 }
@@ -103,4 +116,13 @@ public interface IOrganizerRepository
     Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default);
 
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+
+    /// <summary>
+    /// Reconciles the in-memory model with disk for paths reported by the file watcher (see
+    /// <see cref="DataFolderWatcher"/>). Paths are classified with <see cref="DataPath.Classify"/>;
+    /// unknown ones are ignored. Raises one event per detected change with
+    /// <see cref="RepositoryChangedEventArgs.IsExternal"/> set, or <see cref="ChangeKind.Reset"/>
+    /// when the default project folder disappeared.
+    /// </summary>
+    Task SyncAsync(IReadOnlyCollection<string> changedPaths, CancellationToken ct = default);
 }

@@ -153,6 +153,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
 
         project.Lists.Add(list);
+        SortLists(project);
         return list;
     }
 
@@ -311,13 +312,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
             _deleter.DeleteDirectory(list.Path);
         }
 
-        _listLocks.TryRemove(list.Path, out _);
-        list.Project.Lists.Remove(list);
-        foreach (var item in list.Items)
-        {
-            item.List = null;
-        }
-
+        RemoveList(list);
         return Task.CompletedTask;
     }
 
@@ -348,8 +343,22 @@ public sealed class FileOrganizerStore : IOrganizerStore
             throw new InvalidOperationException("Item has not been created yet; use CreateItemAsync.");
         }
 
+        // A stale instance (replaced after an external change, see ReloadItemAsync) can still be
+        // saved: it takes over the current file and becomes the list's item again.
+        var current = list.Items.Contains(item) ? null : list.Items.FirstOrDefault(i => i.Id == item.Id);
+        if (current is not null)
+        {
+            item.FilePath = current.FilePath;
+        }
+
         item.Updated = Now();
         await WriteItemAsync(item, list, ct).ConfigureAwait(false);
+
+        if (current is not null)
+        {
+            list.Items[list.Items.IndexOf(current)] = item;
+            current.List = null;
+        }
     }
 
     public Task DeleteItemAsync(Item item, CancellationToken ct = default)
@@ -526,6 +535,207 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
 
         return max;
+    }
+
+    // ---------------------------------------------------------------- reloading after external changes
+
+    public async Task<bool> ReloadProjectAsync(Project project, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        PathGuard.EnsureUnder(RootPath, project.Path);
+        string? actual = ActualPath(project.Path);
+        if (actual is null)
+        {
+            return false;
+        }
+
+        if (!actual.Equals(project.Path, StringComparison.Ordinal))
+        {
+            project.Name = Path.GetFileName(actual);
+            Rebase(project, actual);
+        }
+
+        var meta = await ReadProjectMetadataAsync(Path.Combine(actual, Project.MetadataFileName), ct).ConfigureAwait(false);
+        project.Description = meta?.Description ?? "";
+        project.Created = meta?.Created ?? default;
+        project.IsDefault = (meta?.IsDefault ?? false) || project.Name.Equals(Project.DefaultName, PathGuard.PathComparison);
+
+        var seen = new HashSet<string>(PathGuard.PathComparer);
+        foreach (string dir in Directory.EnumerateDirectories(actual))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsIgnoredFolder(dir))
+            {
+                continue;
+            }
+
+            seen.Add(dir);
+            var existing = project.Lists.FirstOrDefault(l => l.Path.Equals(dir, PathGuard.PathComparison));
+            if (existing is null)
+            {
+                await LoadListAsync(project, dir, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await ReloadListAsync(existing, ct).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var gone in project.Lists.Where(l => !seen.Contains(l.Path)).ToList())
+        {
+            RemoveList(gone);
+        }
+
+        SortLists(project);
+        return true;
+    }
+
+    public async Task<ItemList?> ReloadListAsync(ItemList list, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        PathGuard.EnsureUnder(RootPath, list.Path);
+        string? actual = ActualPath(list.Path);
+        if (actual is null)
+        {
+            RemoveList(list);
+            return null;
+        }
+
+        var meta = await ReadListMetadataAsync(actual, ct).ConfigureAwait(false);
+        if (meta.Type != list.Type)
+        {
+            // The type is immutable and the items are of another class: rebuild the list from scratch.
+            RemoveList(list);
+            return await LoadListAsync(list.Project, actual, ct).ConfigureAwait(false);
+        }
+
+        if (!actual.Equals(list.Path, StringComparison.Ordinal))
+        {
+            list.Name = Path.GetFileName(actual);
+            Rebase(list, actual);
+        }
+
+        list.NextId = meta.NextId;
+        list.Order = meta.Order;
+        list.Created = meta.Created;
+
+        var seen = new HashSet<string>(PathGuard.PathComparer);
+        foreach (string file in Directory.EnumerateFiles(actual, "*.md"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!SlugHelper.TryParseItemFileName(file, out _, out _))
+            {
+                continue;
+            }
+
+            seen.Add(file);
+            await ReloadItemCoreAsync(list, file, ct).ConfigureAwait(false);
+        }
+
+        foreach (var gone in list.Items.Where(i => !seen.Contains(i.FilePath)).ToList())
+        {
+            Detach(gone);
+        }
+
+        list.NextId = Math.Max(list.NextId, MaxItemId(list) + 1);
+        SortItems(list);
+        return list;
+    }
+
+    public async Task<ItemReload> ReloadItemAsync(ItemList list, string filePath, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        filePath = PathGuard.EnsureUnder(list.Path, PathGuard.Normalize(filePath));
+        var result = await ReloadItemCoreAsync(list, filePath, ct).ConfigureAwait(false);
+        if (result.Kind is ItemReloadKind.Added or ItemReloadKind.Changed)
+        {
+            list.NextId = Math.Max(list.NextId, MaxItemId(list) + 1);
+            SortItems(list);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Reconciles one file with the list without re-sorting. A replaced instance keeps its
+    /// <see cref="Item.List"/> and <see cref="Item.FilePath"/> so a caller still holding it (an open
+    /// editor) can save it and thereby take the file back; a removed instance is detached.
+    /// </summary>
+    private async Task<ItemReload> ReloadItemCoreAsync(ItemList list, string filePath, CancellationToken ct)
+    {
+        var existing = list.Items.FirstOrDefault(i => i.FilePath.Equals(filePath, PathGuard.PathComparison));
+        if (!File.Exists(filePath))
+        {
+            if (existing is null)
+            {
+                return ItemReload.Unchanged();
+            }
+
+            Detach(existing);
+            return new ItemReload(ItemReloadKind.Removed, null, existing);
+        }
+
+        var fresh = await LoadItemAsync(list, filePath, ct).ConfigureAwait(false);
+        if (fresh is null)
+        {
+            return new ItemReload(ItemReloadKind.Unreadable, existing, null);
+        }
+
+        // A file renamed on disk keeps its id: replace the item whose file went away instead of adding a twin.
+        existing ??= list.Items.FirstOrDefault(i => i.Id == fresh.Id && !File.Exists(i.FilePath));
+        if (existing is null)
+        {
+            list.Items.Add(fresh);
+            return new ItemReload(ItemReloadKind.Added, fresh, null);
+        }
+
+        if (existing.FilePath.Equals(filePath, StringComparison.Ordinal) && SameContent(existing, fresh))
+        {
+            return ItemReload.Unchanged(existing);
+        }
+
+        list.Items[list.Items.IndexOf(existing)] = fresh;
+        return new ItemReload(ItemReloadKind.Changed, fresh, existing);
+    }
+
+    private bool SameContent(Item a, Item b) =>
+        a.LineEnding.Equals(b.LineEnding, StringComparison.Ordinal)
+        && FrontMatterSerializer.Write(_mapper.ToDocument(a)).Equals(FrontMatterSerializer.Write(_mapper.ToDocument(b)), StringComparison.Ordinal);
+
+    private void RemoveList(ItemList list)
+    {
+        _listLocks.TryRemove(list.Path, out _);
+        list.Project.Lists.Remove(list);
+        foreach (var item in list.Items)
+        {
+            item.List = null;
+        }
+    }
+
+    /// <summary>The path of an existing directory with the casing the file system reports, or null when it does not exist.</summary>
+    private static string? ActualPath(string path)
+    {
+        if (!Directory.Exists(path))
+        {
+            return null;
+        }
+
+        string? parent = Path.GetDirectoryName(path);
+        if (parent is null)
+        {
+            return path;
+        }
+
+        string name = Path.GetFileName(path);
+        foreach (string dir in Directory.EnumerateDirectories(parent))
+        {
+            if (Path.GetFileName(dir).Equals(name, PathGuard.PathComparison))
+            {
+                return dir;
+            }
+        }
+
+        return path;
     }
 
     // ---------------------------------------------------------------- metadata files

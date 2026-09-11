@@ -1,7 +1,7 @@
 ---
 id: 4
 title: File system watcher and live refresh
-status: todo
+status: done
 depends: [3]
 ---
 
@@ -39,3 +39,15 @@ Merging content.
 
 ## Depends on
 03.
+
+## Implementation notes
+Core part done (`DataFolderWatcher`, `ChangeDebouncer`, `DataPath`, `IOrganizerRepository.SyncAsync`,
+`IOrganizerStore.Reload*Async`). The UI behaviour above lands with the shell (06: start/stop watcher,
+F5 → `DataFolderWatcher.RefreshAsync`, InfoBar) and the editor (08). Hooks for those tasks:
+- Every watcher-originated event has `RepositoryChangedEventArgs.IsExternal == true`; own saves never produce one.
+- Folder/metadata changes raise `ChangeKind.StructureChanged` (project, or project + list): rebuild that node;
+  unchanged items keep their instances, so a selection can be re-resolved by reference or by id.
+- External `ItemChanged` carries the new instance in `Item` and the replaced one in `PreviousItem`. The replaced
+  instance stays attached: saving it (**Keep my version**) overwrites the file and makes it the list's item again.
+- External `ItemRemoved` detaches the instance (`List == null`, `FilePath == ""`); saving it throws → editor read-only.
+- Data path change (05): dispose the watcher together with the store/repository and create a new set.
