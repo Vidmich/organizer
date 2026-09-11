@@ -10,11 +10,19 @@ using Organizer.Mcp.Hosting;
 
 namespace Organizer.App;
 
-/// <summary>Application entry point. Owns the DI container, the startup sequence and the main window.</summary>
+/// <summary>
+/// Application entry point. Owns the DI container, the startup sequence, the main window and the
+/// tray icon; handles activations redirected from other launches and the orderly exit.
+/// </summary>
 public partial class App : Application
 {
     private readonly ILogger<App> _logger;
+    private readonly DispatcherQueue _dispatcher;
     private MainWindow? _window;
+    private TrayController? _tray;
+    private LaunchRequest? _pendingActivation;
+    private bool _started;
+    private bool _exiting;
 
     public App()
     {
@@ -24,6 +32,7 @@ public partial class App : Application
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Organizer", "WebView2"));
 
         InitializeComponent();
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
         Services = ConfigureServices();
         _logger = Services.GetRequiredService<ILogger<App>>();
 
@@ -35,6 +44,9 @@ public partial class App : Application
             _logger.LogError(e.Exception, "Unobserved task exception");
             e.SetObserved();
         };
+
+        // Another launch (second start, organizer:// link) was redirected to this process.
+        SingleInstance.Activated += (_, request) => _dispatcher.TryEnqueue(() => _ = HandleActivationAsync(request));
     }
 
     /// <summary>Application-wide service provider.</summary>
@@ -46,24 +58,148 @@ public partial class App : Application
     /// <summary>Folder of the log files, for the settings page.</summary>
     public static string LogDirectory => FileLoggerProvider.DefaultDirectory;
 
+    /// <summary>True while the tray icon exists, so hiding the window leaves a way back.</summary>
+    public bool IsTrayAvailable => _tray is { IsAvailable: true };
+
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _logger.LogInformation("Organizer {Version} starting", MainViewModel.Version);
+        LaunchRequest request = SingleInstance.CurrentRequest;
+        _logger.LogInformation("Organizer {Version} starting{Minimized}{Link}", MainViewModel.Version,
+            request.Minimized ? " (minimized)" : "", request.Link is null ? "" : " with link " + request.Link);
         try
         {
-            // 1. settings  2. window (theme, placement)  3. data folder + repository + watcher  4. MCP server
+            // 1. settings  2. window (theme, placement) + tray icon  3. data folder + repository + watcher  4. MCP server
             await Services.GetRequiredService<ISettingsService>().LoadAsync();
             _window = Services.GetRequiredService<MainWindow>();
-            _window.Closed += (_, _) => _logger.LogInformation("Main window closed");
-            _window.Activate();
+            _window.Closed += (_, _) =>
+            {
+                _logger.LogInformation("Main window closed");
+                _tray?.Dispose();
+            };
+
+            _tray = Services.GetRequiredService<TrayController>();
+            _tray.OpenRequested += (_, _) => _ = ShowWindowAsync();
+            _tray.NewItemRequested += (_, _) => _ = RunInWindowAsync(vm => vm.NewItemCommand.ExecuteAsync(null));
+            _tray.SettingsRequested += (_, _) => _ = RunInWindowAsync(vm => vm.OpenSettingsCommand.ExecuteAsync(null));
+            _tray.ExitRequested += (_, _) => _ = ExitAsync();
+            _tray.Start();
+
+            bool hidden = (Services.GetRequiredService<ISettingsService>().Current.StartMinimized || request.Minimized) && _tray.IsAvailable;
+            if (!hidden)
+            {
+                await _window.ShowAsync();
+            }
+
             await Services.GetRequiredService<MainViewModel>().InitializeAsync();
+            _started = true;
+
+            if (request.Link is not null)
+            {
+                await HandleActivationAsync(request);
+            }
+
+            if (_pendingActivation is { } pending)
+            {
+                _pendingActivation = null;
+                await HandleActivationAsync(pending);
+            }
         }
         catch (Exception ex)
         {
             _logger.LogCritical(ex, "Startup failed");
             await ShowFatalAsync("Organizer could not start", ex);
+            _tray?.Dispose();
             Exit();
         }
+    }
+
+    // ----- activation ---------------------------------------------------------------------------
+
+    /// <summary>A redirected launch: shows the window and opens the link, if any. <c>--minimized</c> alone does nothing.</summary>
+    private async Task HandleActivationAsync(LaunchRequest request)
+    {
+        if (!_started)
+        {
+            _pendingActivation = request; // handled once the workspace is open
+            return;
+        }
+
+        _logger.LogInformation("Activation: {Request}", request);
+        if (request.Link is not null)
+        {
+            await RunInWindowAsync(vm =>
+            {
+                vm.OpenLink(request.Link);
+                return Task.CompletedTask;
+            });
+        }
+        else if (!request.Minimized)
+        {
+            await ShowWindowAsync();
+        }
+    }
+
+    /// <summary>Brings the main window to the front (from the tray, or for a redirected launch).</summary>
+    public Task ShowWindowAsync() => _window?.ShowAsync() ?? Task.CompletedTask;
+
+    /// <summary>Shows the window, then runs <paramref name="action"/> on the main view model (dialogs need the window on screen).</summary>
+    private async Task RunInWindowAsync(Func<MainViewModel, Task> action)
+    {
+        if (_window is null || _exiting)
+        {
+            return;
+        }
+
+        try
+        {
+            await _window.ShowAsync();
+            await action(Services.GetRequiredService<MainViewModel>());
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Tray action failed");
+        }
+    }
+
+    // ----- exit ---------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Ends the process: a dirty editor may save or veto (the window is shown for that), then the
+    /// settings are flushed, the MCP server stopped, the workspace closed and the tray icon removed.
+    /// </summary>
+    public async Task ExitAsync()
+    {
+        if (_exiting || _window is null)
+        {
+            return;
+        }
+
+        _exiting = true;
+        try
+        {
+            var navigation = Services.GetRequiredService<INavigationService>();
+            if (navigation.HasUnsavedChanges)
+            {
+                await _window.ShowAsync();
+            }
+
+            if (!await navigation.ConfirmLeaveAsync())
+            {
+                _exiting = false;
+                return;
+            }
+
+            _window.RememberPlacement();
+            await Services.GetRequiredService<MainViewModel>().ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Shutdown failed");
+        }
+
+        _logger.LogInformation("Exiting");
+        _tray?.Dispose();
+        _window.CloseNow();
     }
 
     private async void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
@@ -123,6 +259,7 @@ public partial class App : Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<SearchViewModel>();
         services.AddSingleton<MainWindow>();
+        services.AddSingleton<TrayController>();
 
         // MCP: the server reads the open workspace; the controller starts/stops it as the settings say.
         services.AddSingleton<IRepositoryAccessor, WorkspaceRepositoryAccessor>();

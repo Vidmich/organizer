@@ -8,6 +8,9 @@ public interface INavigationGuard
     /// <summary>Called before the page is navigated away from or the window closes. Returns false to stay.</summary>
     Task<bool> ConfirmLeaveAsync();
 
+    /// <summary>True when <see cref="ConfirmLeaveAsync"/> would prompt (unsaved changes).</summary>
+    bool HasUnsavedChanges { get; }
+
     /// <summary>True when the page already shows <paramref name="target"/> (possibly a reloaded instance of it).</summary>
     bool IsShowing(object target);
 }
@@ -41,4 +44,7 @@ public interface INavigationService
 
     /// <summary>Gives the current page (an <see cref="INavigationGuard"/>) the chance to save or veto. True when leaving is fine.</summary>
     Task<bool> ConfirmLeaveAsync();
+
+    /// <summary>True when the current page has unsaved changes (<see cref="ConfirmLeaveAsync"/> would show a dialog).</summary>
+    bool HasUnsavedChanges { get; }
 }

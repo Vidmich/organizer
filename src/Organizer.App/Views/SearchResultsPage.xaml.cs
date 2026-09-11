@@ -27,6 +27,8 @@ public sealed partial class SearchResultsPage : Page, INavigationGuard
 
     public Task<bool> ConfirmLeaveAsync() => Task.FromResult(true);
 
+    public bool HasUnsavedChanges => false;
+
     public bool IsShowing(object target) => target is NavigationService.SearchTarget t && _viewModel is not null && t.Query == _viewModel.Query;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

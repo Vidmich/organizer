@@ -1,7 +1,7 @@
 ---
 id: 13
 title: System tray and start minimized
-status: todo
+status: done
 depends: [6, 10]
 ---
 
@@ -32,3 +32,46 @@ Toast notifications for due tasks (backlog).
 
 ## Depends on
 06, 10.
+
+## Implementation notes
+Done in the app only (no Core/MCP changes). Verified live on a scratch data folder: the icon appeared in the
+notification area (overflow) with the tooltip "Organizer — MCP: listening on :8765"; the menu showed Open (bold) /
+New item… / MCP server: On (checked) / Settings / Exit; toggling MCP from the menu switched the status bar to
+"MCP: off" and back (settings.json followed); the close button and Alt+F4 hid the window with the process alive and
+`http://127.0.0.1:8765` still answering; a left click on the icon and "Open" brought the window back at the same
+placement; a second launch (and one with `----ms-protocol:organizer://Demo/Issues/3`) activated the running process
+(one process, item #3 opened); "New item…" and "Settings" from the tray showed the window first and ran; Exit from the
+tray with a dirty editor showed the window and asked "Save changes…?" (Cancel kept the app running); with
+`startMinimized` / `--minimized` only the icon appeared, the server listened, "Open" restored the placement and the last
+selection, and Exit ended the never-shown process; with "Minimize to tray" off the close button exited. No ghost icon
+was left behind.
+- Tray icon: `Services/TrayIcon.cs` is a small `Shell_NotifyIcon` wrapper (no package: H.NotifyIcon.WinUI is built
+  for Windows App SDK 1.x, this app uses 2.x) — a hidden top-level window on the UI thread receives the version-4
+  callbacks (`NIN_SELECT`/`NIN_KEYSELECT`/double click → `Selected`, `WM_CONTEXTMENU` → `ContextMenuRequested`) and the
+  `TaskbarCreated` broadcast (icon re-added after an Explorer restart; a message-only window would not get it). The
+  menu is a Win32 popup (`TrackPopupMenuEx`, `SetForegroundWindow` + `WM_NULL` so it closes on an outside click), so it
+  works while the XAML window is hidden. `TrayController` builds the menu, keeps the tooltip in sync with
+  `McpController.StatusText` (shared with the status bar) and raises Open/New item/Settings/Exit for the `App`; the MCP
+  entry flips `AppSettings.McpEnabled` itself.
+- Window: `MainWindow.ShowAsync()` (first `Activate()`, later `AppWindow.Show()` + `SW_RESTORE` when minimized +
+  `Activate()`; completes when the content is loaded so dialogs can follow), `HideToTray()`, `CloseNow()`.
+  `AppWindow.Closing` hides when `MinimizeToTray` is on and the icon exists, otherwise calls `App.ExitAsync()`. Hiding
+  does not run the leave check (task 08 hook); `ExitAsync` shows the window first only when
+  `INavigationService.HasUnsavedChanges` (new on `INavigationGuard`), then confirm → `MainViewModel.ShutdownAsync`
+  (settings flush, MCP stop, watcher/workspace close) → tray disposed → window closed. An Exit button (power glyph)
+  sits next to Settings in the tree pane; there is no menu bar to put "File ▸ Exit" in.
+- Single instance: `Program.Main` (the generated one is disabled with `DISABLE_XAML_GENERATED_MAIN`) calls
+  `SingleInstance.TryRedirect()` before `Application.Start`: `AppInstance.FindOrRegisterForKey("Organizer.Main")`,
+  `RedirectActivationToAsync` awaited through `CoWaitForMultipleObjects` on the STA thread. Redirected activations reach
+  `App.HandleActivationAsync` on the UI thread as a `LaunchRequest` (`Minimized`, `Link`), queued until the workspace
+  is open. `LaunchRequest.Parse` reads `--minimized`, `organizer://…` and `----ms-protocol:organizer://…` (how the App
+  SDK passes a protocol activation on the command line; `ExtendedActivationKind.Protocol` is handled too, for the MSIX
+  registration of task 14). `MainViewModel.OpenLink` (moved from the item page) selects the node or warns.
+- Start minimized: `StartMinimized` or `--minimized` skips the first `Activate()`; the window object exists (placement
+  restored) and the workspace/MCP start as usual. The "Run at Windows startup" entry is unchanged (`StartMinimized`
+  applies to every launch; `--minimized` is for shortcuts that should always start in the tray).
+Hooks for later tasks:
+- 14: declare the `organizer` protocol in the MSIX manifest; nothing else is needed, protocol activations already
+  arrive as `LaunchRequest.Link`. The tray icon file is `Assets\Organizer.ico` next to the executable.
+- 15: no unit tests (tray/activation are UI-thread and shell bound); the manual checklist is the verification above.
+- 16: document `--minimized`, the tray menu and the `organizer://` links.

@@ -85,6 +85,6 @@ Hooks for later tasks:
 - 10: register the host in `App.ConfigureServices`, start it at the end of `MainViewModel.InitializeAsync`, and set
   `MainViewModel.McpStatusText` from its `StatusChanged`. Tools should resolve `IWorkspaceService.Repository` per call
   (the instance changes when the data folder changes).
-- 13: `MainWindow.OnClosing` is where minimize-to-tray goes (`args.Cancel`); `MainViewModel.ShutdownAsync()` flushes
-  settings and closes the workspace; `MainViewModel.SelectPath("Project/List/12")` handles `organizer://` activation
+- 13 (done): `MainWindow.OnClosing` hides to the tray or calls `App.ExitAsync()` (which runs
+  `MainViewModel.ShutdownAsync()`); `MainViewModel.OpenLink("organizer://Project/List/12")` handles protocol activation
   (`ItemNodeVm.Link` produces the escaped form).

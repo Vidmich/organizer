@@ -51,6 +51,8 @@ public sealed class NavigationService : INavigationService
         return true;
     }
 
+    public bool HasUnsavedChanges => _frame?.Content is INavigationGuard guard && guard.HasUnsavedChanges;
+
     public void NavigateToSettings() => Navigate(typeof(SettingsPage), null, SettingsTarget.Instance);
 
     public void NavigateToSearch(string query)

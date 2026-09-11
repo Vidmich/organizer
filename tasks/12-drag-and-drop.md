@@ -82,6 +82,6 @@ one on a sibling wrote the changed `_list.md` files; every operation was reverte
   selection the view lost while the view model's node is still attached (`IsAttached`). `ListMoved` recreates the list
   node under the new project keeping expansion and selection without re-navigating.
 Hooks for later tasks:
-- 13: undo is in-memory only; `ClearUndo()` when the workspace changes (done on `Reset`).
+- 13 (done): undo is in-memory only and survives hiding to the tray; `ClearUndo()` runs on `Reset`.
 - 15: `ManualOrderTests`, `FileOrganizerStoreTests.MoveList_*` / `ReorderLists_*`, `OrganizerRepositoryTests.List_move_and_reorder_*`.
 - 16: MCP has no move/reorder tools yet; `IOrganizerRepository.MoveItemAsync/ReorderAsync/MoveListAsync` are ready for them.

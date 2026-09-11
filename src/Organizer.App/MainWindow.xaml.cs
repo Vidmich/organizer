@@ -39,6 +39,8 @@ public sealed partial class MainWindow : Window
     private DragEventArgs? _lastDrop;
     private RectInt32 _normalBounds;
     private TreeNodeViewModel? _pendingSelection;
+    private readonly TaskCompletionSource _loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _activatedOnce;
     private bool _closeApproved;
 
     public MainWindow(
@@ -121,6 +123,69 @@ public sealed partial class MainWindow : Window
         {
             Tree.Focus(FocusState.Programmatic);
         }
+
+        _loaded.TrySetResult();
+    }
+
+    /// <summary>True while the window is on screen (possibly minimized); false before the first activation and while hidden in the tray.</summary>
+    public bool IsShown => _activatedOnce && AppWindow.IsVisible;
+
+    /// <summary>
+    /// Shows the window (first activation, or back from the tray / the taskbar) in front and waits until
+    /// its content is loaded, so callers can open dialogs right away.
+    /// </summary>
+    public Task ShowAsync()
+    {
+        if (!_activatedOnce)
+        {
+            _activatedOnce = true;
+            Activate(); // shows the window at the restored placement
+        }
+        else
+        {
+            if (!AppWindow.IsVisible)
+            {
+                AppWindow.Show();
+            }
+
+            if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized })
+            {
+                NativeMethods.ShowWindow(WinRT.Interop.WindowNative.GetWindowHandle(this), NativeMethods.SW_RESTORE);
+            }
+
+            Activate();
+        }
+
+        return _loaded.Task;
+    }
+
+    /// <summary>Hides the window; the tray icon brings it back with the same placement.</summary>
+    public void HideToTray()
+    {
+        if (!_activatedOnce || !AppWindow.IsVisible)
+        {
+            return;
+        }
+
+        RememberPlacement();
+        AppWindow.Hide();
+        _logger.LogInformation("Main window hidden to the tray");
+    }
+
+    /// <summary>Closes for real (the Closing handler lets it through); the app has shut down already.</summary>
+    public void CloseNow()
+    {
+        _closeApproved = true;
+        Close();
+    }
+
+    private static class NativeMethods
+    {
+        public const int SW_RESTORE = 9;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        public static extern bool ShowWindow(nint hWnd, int nCmdShow);
     }
 
     private void AppTitleBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleBarPassthrough();
@@ -148,7 +213,7 @@ public sealed partial class MainWindow : Window
         InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, [region]);
     }
 
-    private void RememberPlacement()
+    public void RememberPlacement()
     {
         WindowPlacement? placement = CapturePlacement();
         if (placement is not null)
@@ -236,33 +301,26 @@ public sealed partial class MainWindow : Window
         };
     }
 
-    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    private void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (_closeApproved)
         {
             return;
         }
 
-        // Task 13 hooks "minimize to tray" here. For now: let a dirty editor save, flush state, then really close.
+        // The close button and Alt+F4 hide the window when "minimize to tray" is on (the editor keeps
+        // its unsaved changes); otherwise, and for Exit, the App shuts everything down and calls CloseNow.
         args.Cancel = true;
-        try
+        if (_settings.Current.MinimizeToTray && App.Current.IsTrayAvailable)
         {
-            if (!await _navigation.ConfirmLeaveAsync())
-            {
-                return;
-            }
-
-            RememberPlacement();
-            await ViewModel.ShutdownAsync();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Shutdown failed");
+            HideToTray();
+            return;
         }
 
-        _closeApproved = true;
-        Close();
+        _ = App.Current.ExitAsync();
     }
+
+    private void ExitButton_Click(object sender, RoutedEventArgs e) => _ = App.Current.ExitAsync();
 
     // ----- tree selection -----------------------------------------------------------------------
 

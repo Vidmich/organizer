@@ -22,6 +22,8 @@ public sealed partial class SettingsPage : Page, INavigationGuard
     /// <summary>Every change is saved immediately, so there is never anything to lose.</summary>
     public Task<bool> ConfirmLeaveAsync() => Task.FromResult(true);
 
+    public bool HasUnsavedChanges => false;
+
     public bool IsShowing(object target) => target is NavigationService.SettingsTarget;
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

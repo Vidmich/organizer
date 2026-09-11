@@ -700,22 +700,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Opens an <c>organizer://</c> link from the preview in the tree.</summary>
-    public bool OpenOrganizerLink(string link)
-    {
-        const string scheme = "organizer://";
-        if (!link.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        string path = string.Join('/', link[scheme.Length..].TrimEnd('/').Split('/').Select(Uri.UnescapeDataString));
-        if (!_owner.SelectPath(path))
-        {
-            _owner.ShowMessage(InfoBarSeverity.Warning, "Item not found", $"{path} is not in the tree.");
-        }
-
-        return true;
-    }
+    public bool OpenOrganizerLink(string link) => _owner.OpenLink(link);
 
     /// <summary>Labels used by issues of the same project, minus the ones already set, matching <paramref name="text"/>.</summary>
     public IReadOnlyList<string> SuggestLabels(string text) =>

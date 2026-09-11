@@ -191,13 +191,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void OnMcpStatusChanged(object? sender, McpServerStatus status) => _dispatcher.Post(() => UpdateMcpStatus(status));
 
-    private void UpdateMcpStatus(McpServerStatus status) => McpStatusText = status.State switch
-    {
-        McpServerState.Running => $"MCP: listening on :{status.Port}",
-        McpServerState.Starting => $"MCP: starting on :{status.Port}",
-        McpServerState.Error => "MCP: error",
-        _ => _settings.Current.McpEnabled ? "MCP: stopped" : "MCP: off",
-    };
+    private void UpdateMcpStatus(McpServerStatus status) => McpStatusText = McpController.Describe(status, _settings.Current.McpEnabled);
 
     // ----- tree building ------------------------------------------------------------------------
 
@@ -921,6 +915,29 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         SelectNode(node);
+        return true;
+    }
+
+    /// <summary>
+    /// Opens an <c>organizer://Project/List/12</c> link (from the preview, a protocol activation or the
+    /// command line) in the tree. Returns false when <paramref name="link"/> is not such a link; a link
+    /// to a node that does not exist shows a message.
+    /// </summary>
+    public bool OpenLink(string link)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        const string scheme = "organizer://";
+        if (!link.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string path = string.Join('/', link[scheme.Length..].Trim('/').Split('/').Select(Uri.UnescapeDataString));
+        if (!SelectPath(path))
+        {
+            ShowMessage(InfoBarSeverity.Warning, "Item not found", $"{path} is not in the tree.");
+        }
+
         return true;
     }
 

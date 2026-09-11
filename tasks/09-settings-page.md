@@ -85,5 +85,6 @@ switching back showed the old projects), startup toggles, Run at Windows startup
 Hooks for later tasks:
 - 10 (done): `McpServerHost` implements `IMcpServerHost` and is registered in `App.ConfigureServices`; port-in-use
   shows as `Error: Port N is already in use.`.
-- 13: `StartMinimized` / `MinimizeToTray` are already editable; the tray tooltip can use `McpController.Status`.
+- 13 (done): `StartMinimized` / `MinimizeToTray` drive the launch and the close button; the tray tooltip shows
+  `McpController.StatusText`; the tray menu toggles `McpEnabled` (the page follows through `ISettingsService.Changed`).
   The Run entry starts the app without arguments, so `StartMinimized` decides whether the window shows.

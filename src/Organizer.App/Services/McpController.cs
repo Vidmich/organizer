@@ -28,6 +28,17 @@ public sealed class McpController : IDisposable
 
     public McpServerStatus Status => _host.Status;
 
+    /// <summary>"MCP: listening on :8765", "MCP: off", … for the status bar and the tray tooltip.</summary>
+    public string StatusText => Describe(_host.Status, _settings.Current.McpEnabled);
+
+    public static string Describe(McpServerStatus status, bool enabled) => status.State switch
+    {
+        McpServerState.Running => $"MCP: listening on :{status.Port}",
+        McpServerState.Starting => $"MCP: starting on :{status.Port}",
+        McpServerState.Error => "MCP: error",
+        _ => enabled ? "MCP: stopped" : "MCP: off",
+    };
+
     /// <summary>Raised on an arbitrary thread whenever the server status changes.</summary>
     public event EventHandler<McpServerStatus>? StatusChanged;
 

@@ -37,6 +37,8 @@ public sealed partial class ItemPage : Page, INavigationGuard
 
     public Task<bool> ConfirmLeaveAsync() => _viewModel?.ConfirmLeaveAsync() ?? Task.FromResult(true);
 
+    public bool HasUnsavedChanges => _viewModel is { IsDirty: true, IsDeleted: false };
+
     public bool IsShowing(object target) => target is Item item && _viewModel is not null && _viewModel.IsSameItem(item);
 
     protected override void OnNavigatedTo(NavigationEventArgs e)

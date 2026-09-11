@@ -92,4 +92,5 @@ Hooks for later tasks:
 - 10: MCP edits arrive as non-external `ItemChanged` on the same instance; the editor treats them like a tree rename
   (silent reload when clean, Reload / Keep bar when dirty).
 - 11: `organizer://Project/List/Id` links in previews resolve through `ItemPageViewModel.OpenOrganizerLink` → `MainViewModel.SelectPath`.
-- 13: minimize-to-tray must call `INavigationService.ConfirmLeaveAsync` only on real exit, not on hide.
+- 13 (done): hiding to the tray does not call `INavigationService.ConfirmLeaveAsync`; Exit does (showing the window
+  first when `HasUnsavedChanges`).

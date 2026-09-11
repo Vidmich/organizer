@@ -147,13 +147,13 @@
 
             <!--  Startup & tray  -->
             <TextBlock Style="{StaticResource SectionHeader}" Text="Startup &amp; tray" />
-            <controls:SettingsCard Description="Only the tray icon is shown until you open the window." Header="Start minimized to tray">
+            <controls:SettingsCard Description="Only the tray icon is shown until you open the window (a shortcut with --minimized does the same)." Header="Start minimized to tray">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE7E8;" />
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch IsOn="{x:Bind ViewModel.StartMinimized, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
             </controls:SettingsCard>
-            <controls:SettingsCard Description="The close button hides the window; the MCP server keeps running. Exit from the tray menu." Header="Minimize to tray on close">
+            <controls:SettingsCard Description="The close button and Alt+F4 hide the window; the MCP server keeps running. Exit from the tray menu or the button next to Settings." Header="Minimize to tray on close">
                 <controls:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE8BB;" />
                 </controls:SettingsCard.HeaderIcon>
