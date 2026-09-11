@@ -71,7 +71,8 @@ was left behind.
   restored) and the workspace/MCP start as usual. The "Run at Windows startup" entry is unchanged (`StartMinimized`
   applies to every launch; `--minimized` is for shortcuts that should always start in the tray).
 Hooks for later tasks:
-- 14: declare the `organizer` protocol in the MSIX manifest; nothing else is needed, protocol activations already
-  arrive as `LaunchRequest.Link`. The tray icon file is `Assets\Organizer.ico` next to the executable.
+- 14 (done): the MSIX manifest declares the `organizer` protocol and an `Organizer.exe` execution alias; the
+  packaged "Run at startup" entry uses that alias. The tray icon file stays `Assets\Organizer.ico` next to the
+  executable (published for both variants).
 - 15: no unit tests (tray/activation are UI-thread and shell bound); the manual checklist is the verification above.
 - 16: document `--minimized`, the tray menu and the `organizer://` links.

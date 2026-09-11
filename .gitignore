@@ -21,3 +21,6 @@ BundleArtifacts/
 *.msix
 *.msixbundle
 *.log
+
+## development signing certificate (scripts/New-DevCert.ps1)
+scripts/*.cer

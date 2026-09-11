@@ -107,6 +107,6 @@ process gave `Error: Port 8765 is already in use.` without crashing, and app exi
 Hooks for later tasks:
 - 11 (done): `SimpleSearch` replaced by the Core `ISearchService` via `IRepositoryAccessor.Search`.
 - 13 (done): the tray tooltip shows `McpController.StatusText` (the same text as the status bar); the host is unchanged.
-- 14: the App now depends on the `Microsoft.AspNetCore.App` shared framework (transitively through Organizer.Mcp);
-  the self-contained publish bundles it, a framework-dependent build needs the ASP.NET Core 10 runtime installed.
+- 14 (done): both packages are self-contained and bundle ASP.NET Core; `Microsoft.Extensions.AI.Abstractions` is a
+  runtime dependency of the MCP SDK and must not be trimmed from the output.
 - 16: extend `OrganizerToolsTests` / `McpServerHostTests`; the fixture (`McpTestHost`, `TempDataFolder`) is in place.

@@ -12,9 +12,18 @@
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
     <EnableMsixTooling>true</EnableMsixTooling>
-    <!-- Task 01: run unpackaged; MSIX packaging is added in task 14. -->
-    <WindowsPackageType>None</WindowsPackageType>
+    <!--
+      Developer builds run unpackaged (dotnet run). scripts/Build-Package.ps1 passes
+      -p:WindowsPackageType=MSIX to build the package from Package.appxmanifest (task 14).
+    -->
+    <WindowsPackageType Condition="'$(WindowsPackageType)' == ''">None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <AppxPackageSigningEnabled Condition="'$(AppxPackageSigningEnabled)' == ''">false</AppxPackageSigningEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <UapAppxPackageBuildMode>SideloadOnly</UapAppxPackageBuildMode>
+    <GenerateAppInstallerFile>false</GenerateAppInstallerFile>
+    <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <AppxPackageDir Condition="'$(AppxPackageDir)' == ''">$(MSBuildProjectDirectory)\bin\AppPackages\</AppxPackageDir>
     <UseRidGraph>true</UseRidGraph>
     <ApplicationIcon>Assets\Organizer.ico</ApplicationIcon>
     <!-- Task 13: Program.Main decides single-instance redirection before XAML starts. -->
@@ -22,13 +31,24 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="Assets\**" />
+    <!-- CopyToOutputDirectory: `dotnet publish` (the portable zip) only takes Content with it; the MSIX payload takes both. -->
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
     <!-- Shown from Settings ▸ About. -->
     <Content Include="..\..\docs\data-folder.md" Link="docs\data-folder.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />
+    <!--
+      Task 14: the meta package also brings the AI/ML (onnxruntime, DirectML), Search and Widgets
+      components, ~60 MB of native DLLs the app never loads. ExcludeAssets="all" keeps them out of
+      the self-contained output (and the MSIX) without changing anything the app uses.
+    -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.AI" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" />
@@ -43,5 +63,30 @@
     <ProjectReference Include="..\Organizer.Core\Organizer.Core.csproj" />
     <ProjectReference Include="..\Organizer.Mcp\Organizer.Mcp.csproj" />
   </ItemGroup>
+
+  <!--
+    Task 14: the generated AppxManifest.xml gets its Identity/@Version from $(Version)
+    (Directory.Build.props, or -p:Version=… from a release tag; "0.1.0" → "0.1.0.0", any
+    "-prerelease" suffix dropped) and, when -p:AppxPublisher="CN=…" is given, the Publisher that
+    matches the signing certificate. Runs even when the manifest was up to date.
+  -->
+  <Target Name="StampAppxManifest" AfterTargets="_GenerateCurrentProjectAppxManifest" Condition="'$(WindowsPackageType)' == 'MSIX' and Exists('$(FinalAppxManifestName)')">
+    <PropertyGroup>
+      <_AppxVersion>$(Version.Split('-')[0].Split('+')[0])</_AppxVersion>
+      <_AppxVersion Condition="$(_AppxVersion.Split('.').Length) == 3">$(_AppxVersion).0</_AppxVersion>
+    </PropertyGroup>
+    <XmlPoke XmlInputPath="$(FinalAppxManifestName)" Namespaces="&lt;Namespace Prefix='m' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;"
+             Query="/m:Package/m:Identity/@Version" Value="$(_AppxVersion)" />
+    <XmlPoke Condition="'$(AppxPublisher)' != ''" XmlInputPath="$(FinalAppxManifestName)" Namespaces="&lt;Namespace Prefix='m' Uri='http://schemas.microsoft.com/appx/manifest/foundation/windows10' /&gt;"
+             Query="/m:Package/m:Identity/@Publisher" Value="$(AppxPublisher)" />
+    <Message Importance="high" Text="AppxManifest stamped: Version=$(_AppxVersion)$(AppxPublisher.Replace('CN=', ' Publisher=CN='))" />
+  </Target>
+
+  <!-- No .appxsym symbol package (Store only); without this the tooling warns when mspdbcmf.exe is absent. -->
+  <Target Name="SkipAppxSymbolPackage" BeforeTargets="_EnsurePdbCmfExeFullPath" Condition="'$(AppxSymbolPackageEnabled)' != 'true'">
+    <ItemGroup>
+      <PDBPayload Remove="@(PDBPayload)" />
+    </ItemGroup>
+  </Target>
 
 </Project>
