@@ -78,6 +78,6 @@ Windows App SDK pulls in, so no Visual Studio is needed locally or on the runner
   `CN=Organizer Dev`). Installing the signed package needs the certificate in `LocalMachine\TrustedPeople`
   (elevation), see the report of this task for the outcome of that step.
 Hooks for later tasks:
-- 15/16: tests are picked up by `dotnet test Organizer.sln` in CI automatically; add new test projects to the
-  solution and to the `Build-Package.ps1` project list.
+- 15 (done)/16: tests are picked up by `dotnet test Organizer.sln` (`scripts/Test-Coverage.ps1`) in CI and in
+  `Build-Package.ps1` automatically; new test projects only need to be in the solution.
 - 16: document the release procedure (`Directory.Build.props` version bump, tag `vX.Y.Z`) if a docs task grows.

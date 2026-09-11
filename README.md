@@ -103,7 +103,10 @@ dotnet test Organizer.sln
 dotnet run --project src/Organizer.App -p:Platform=x64
 ```
 
-`dotnet run` runs the app unpackaged. Packages are produced by
+`dotnet run` runs the app unpackaged. `scripts\Test-Coverage.ps1` runs the tests with coverage
+(coverlet, `tests\coverage.runsettings`), prints line/branch coverage per assembly and fails below
+80 % for `Organizer.Core`; TRX files, cobertura XML and `coverage-summary.md` land in
+`artifacts\test-results`. Packages are produced by
 
 ```powershell
 .\scripts\Build-Package.ps1                                             # unsigned MSIX + portable zip in .\artifacts
@@ -111,7 +114,7 @@ dotnet run --project src/Organizer.App -p:Platform=x64
 .\scripts\Build-Package.ps1 -Platform arm64 -SkipTests
 ```
 
-which restores, builds, runs the tests (TRX in `artifacts\test-results`), publishes the
+which restores, builds, runs `Test-Coverage.ps1`, publishes the
 self-contained app twice (`WindowsPackageType=None` → zip, `=MSIX` → package) and writes
 `SHA256SUMS.txt`. The version comes from `<Version>` in `Directory.Build.props` (`-Version` or a
 `v1.2.3` tag overrides it); the MSIX Publisher is stamped from the signing certificate's subject.
@@ -121,7 +124,9 @@ password `organizer`) and `scripts\New-Logos.ps1` regenerates the package logos.
 ### CI
 
 `.github/workflows/build.yml` runs on pushes to `main`, pull requests and `v*` tags: restore →
-build → test (TRX uploaded) → `Build-Package.ps1` → upload `Organizer-x64` (msix, zip, checksums).
+build → `Test-Coverage.ps1` (TRX and cobertura uploaded, coverage table in the job summary,
+fails below 80 % Core coverage) → `Build-Package.ps1` → upload `Organizer-x64` (msix, zip,
+checksums).
 A tag creates a GitHub Release with the same files and generated notes; the tag name is the
 version. Add the repository secrets `SIGNING_PFX_BASE64` (the .pfx as base64,
 `[Convert]::ToBase64String([IO.File]::ReadAllBytes('OrganizerDev.pfx'))`) and
@@ -135,7 +140,7 @@ src/Organizer.Core   models, markdown storage, watcher, settings, search
 src/Organizer.Mcp    MCP server host and tools
 src/Organizer.App    WinUI 3 application (Package.appxmanifest for the MSIX)
 tests/               xUnit test projects
-scripts/             Build-Package, Sign-Package, New-DevCert, New-Logos
+scripts/             Build-Package, Test-Coverage, Sign-Package, New-DevCert, New-Logos
 tasks/               implementation task list
 ```
 

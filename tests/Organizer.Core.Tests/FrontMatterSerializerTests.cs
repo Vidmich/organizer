@@ -107,6 +107,92 @@ public class FrontMatterSerializerTests
         FrontMatterSerializer.Write(doc).Should().Be("---\n---\n\nBody\n");
     }
 
+    [Theory]
+    [InlineData("---", "")]
+    [InlineData("---\n---", "")]
+    [InlineData("---\n...\nBody\n", "Body\n")]
+    public void Delimiter_only_files_and_the_yaml_end_marker_are_accepted(string text, string expectedBody)
+    {
+        var doc = FrontMatterSerializer.Parse(text);
+
+        doc.HasFrontMatter.Should().BeTrue();
+        doc.FrontMatter.Should().BeEmpty();
+        doc.Body.Should().Be(expectedBody);
+    }
+
+    [Fact]
+    public void Writer_formats_every_supported_value_shape()
+    {
+        var doc = new MarkdownDocument { HasFrontMatter = true };
+        doc.FrontMatter["nan"] = double.NaN;
+        doc.FrontMatter["inf"] = double.PositiveInfinity;
+        doc.FrontMatter["ninf"] = double.NegativeInfinity;
+        doc.FrontMatter["whole"] = 2.0;
+        doc.FrontMatter["single"] = 1.5f;
+        doc.FrontMatter["money"] = 9.99m;
+        doc.FrontMatter["small"] = (short)7;
+        doc.FrontMatter["day"] = new DateOnly(2026, 9, 11);
+        doc.FrontMatter["local"] = new DateTime(2026, 9, 11, 8, 30, 0, DateTimeKind.Utc);
+        doc.FrontMatter["precise"] = new DateTimeOffset(2026, 9, 11, 8, 30, 0, 250, TimeSpan.Zero);
+        doc.FrontMatter["kind"] = Model.IssueStatus.InProgress;
+        doc.FrontMatter["empty"] = new Dictionary<string, object?>();
+        doc.FrontMatter["nested"] = new Dictionary<string, object?> { ["a"] = 1, ["b"] = new List<object?> { "x", null } };
+        doc.FrontMatter["rows"] = new List<object?>
+        {
+            new Dictionary<string, object?> { ["k"] = "v", ["n"] = 2 },
+            new Dictionary<string, object?>(),
+            new List<object?> { 1, 2 },
+            "plain",
+            null,
+        };
+        doc.FrontMatter["escaped"] = "tab\there \"quoted\" back\\slash\nline\rcr \u0001bell";
+        doc.FrontMatter["flow"] = new List<object?> { "a,b", "[x]", "{y}", " lead", "trail " };
+        doc.FrontMatter["nothing"] = null;
+
+        string text = FrontMatterSerializer.Write(doc);
+
+        text.Should().Be(
+            "---\n" +
+            "nan: .nan\n" +
+            "inf: .inf\n" +
+            "ninf: -.inf\n" +
+            "whole: 2.0\n" +
+            "single: 1.5\n" +
+            "money: 9.99\n" +
+            "small: 7\n" +
+            "day: 2026-09-11\n" +
+            "local: 2026-09-11T08:30:00+00:00\n" +
+            "precise: 2026-09-11T08:30:00.25+00:00\n" +
+            "kind: in-progress\n" +
+            "empty: {}\n" +
+            "nested:\n" +
+            "  a: 1\n" +
+            "  b: [x, null]\n" +
+            "rows:\n" +
+            "  - k: v\n" +
+            "    n: 2\n" +
+            "  - {}\n" +
+            "  - [1, 2]\n" +
+            "  - plain\n" +
+            "  - null\n" +
+            "escaped: \"tab\\there \\\"quoted\\\" back\\\\slash\\nline\\rcr \\u0001bell\"\n" +
+            "flow: [\"a,b\", \"[x]\", \"{y}\", \" lead\", \"trail \"]\n" +
+            "nothing: null\n" +
+            "---\n");
+
+        var back = FrontMatterSerializer.Parse(text);
+        back.FrontMatter["whole"].Should().Be(2.0);
+        back.FrontMatter["small"].Should().Be(7);
+        back.FrontMatter["day"].Should().Be("2026-09-11");
+        back.FrontMatter["kind"].Should().Be("in-progress");
+        back.FrontMatter["empty"].Should().BeAssignableTo<IDictionary<string, object?>>().Which.Should().BeEmpty();
+        back.FrontMatter["nested"].Should().BeAssignableTo<IDictionary<string, object?>>().Which["b"].Should().BeEquivalentTo(new object?[] { "x", null });
+        back.FrontMatter["rows"].Should().BeAssignableTo<IList<object?>>().Which.Should().HaveCount(5);
+        back.FrontMatter["escaped"].Should().Be("tab\there \"quoted\" back\\slash\nline\rcr \u0001bell");
+        back.FrontMatter["flow"].Should().BeEquivalentTo(new[] { "a,b", "[x]", "{y}", " lead", "trail " });
+        back.FrontMatter["nothing"].Should().BeNull();
+    }
+
     [Fact]
     public void Crlf_input_is_normalized_in_memory_and_restored_on_write()
     {

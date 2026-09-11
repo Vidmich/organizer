@@ -149,6 +149,116 @@ public class ItemMapperTests
         logger.Warnings.Should().ContainSingle(w => w.Contains("bogus"));
     }
 
+    [Fact]
+    public void Invalid_scalar_values_fall_back_to_defaults_and_log_one_warning_each()
+    {
+        var logger = new CapturingLogger();
+        var mapper = new ItemMapper(logger);
+        var doc = FrontMatterSerializer.Parse(
+            "---\nid: abc\ntitle: x\ndone: maybe\ndue: someday\nparent: 1.5\ncreated: never\nupdated: \"\"\norder: []\n---\n");
+
+        var task = (TaskItem)mapper.ToItem(doc, ListType.Tasks, "0007-x.md");
+
+        task.Id.Should().Be(7, "the file name id is the fallback");
+        task.Done.Should().BeFalse();
+        task.Due.Should().BeNull();
+        task.ParentId.Should().BeNull();
+        task.Created.Should().Be(default);
+        task.Updated.Should().Be(default);
+        task.Order.Should().Be(0);
+        logger.Warnings.Should().HaveCount(7).And.OnlyContain(w => w.StartsWith("0007-x.md: '"));
+        logger.Warnings.Should().Contain(w => w.Contains("'id: abc' is not a valid integer"));
+        logger.Warnings.Should().Contain(w => w.Contains("'done: maybe' is not a valid boolean"));
+        logger.Warnings.Should().Contain(w => w.Contains("'due: someday' is not a valid date"));
+        logger.Warnings.Should().Contain(w => w.Contains("'created: never' is not a valid date/time"));
+    }
+
+    [Theory]
+    [InlineData("yes", true)]
+    [InlineData("On", true)]
+    [InlineData("1", true)]
+    [InlineData("TRUE", true)]
+    [InlineData("y", true)]
+    [InlineData("no", false)]
+    [InlineData("off", false)]
+    [InlineData("0", false)]
+    [InlineData("n", false)]
+    public void Boolean_values_parse_leniently(string text, bool expected)
+    {
+        var doc = FrontMatterSerializer.Parse($"---\nid: 1\ntitle: x\ndone: {text}\nmilestone: {text}\n---\n");
+
+        var task = (TaskItem)Mapper.ToItem(doc, ListType.Tasks);
+
+        task.Done.Should().Be(expected);
+        task.IsMilestone.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Dates_accept_timestamps_and_timestamps_accept_dates()
+    {
+        var doc = FrontMatterSerializer.Parse(
+            "---\nid: 1\ntitle: x\ndue: 2026-12-31T23:00:00+02:00\ncreated: 2026-09-11\nupdated: 2026-09-11 10:15:00Z\n---\n");
+
+        var task = (TaskItem)Mapper.ToItem(doc, ListType.Tasks);
+
+        task.Due.Should().Be(new DateOnly(2026, 12, 31));
+        task.Created.Should().Be(new DateTimeOffset(2026, 9, 11, 0, 0, 0, TimeSpan.Zero));
+        task.Updated.Should().Be(new DateTimeOffset(2026, 9, 11, 10, 15, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Typed_front_matter_values_are_taken_as_they_are()
+    {
+        var doc = new MarkdownDocument { HasFrontMatter = true };
+        doc.FrontMatter["id"] = 12L;
+        doc.FrontMatter["title"] = "typed";
+        doc.FrontMatter["status"] = IssueStatus.Resolved;
+        doc.FrontMatter["priority"] = "critical";
+        doc.FrontMatter["labels"] = new[] { "a", "", "b" };
+        doc.FrontMatter["tags"] = 42;
+        doc.FrontMatter["created"] = new DateOnly(2026, 1, 2);
+        doc.FrontMatter["updated"] = new DateTime(2026, 1, 3, 4, 5, 6, DateTimeKind.Utc);
+
+        var issue = (Issue)Mapper.ToItem(doc, ListType.Issues);
+
+        issue.Id.Should().Be(12);
+        issue.Status.Should().Be(IssueStatus.Resolved);
+        issue.Priority.Should().Be(Priority.Critical);
+        issue.Labels.Should().Equal("a", "b");
+        issue.Tags.Should().Equal("42");
+        issue.Created.Should().Be(new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.Zero));
+        issue.Updated.Should().Be(new DateTimeOffset(2026, 1, 3, 4, 5, 6, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Unknown_list_type_is_inferred_from_the_folder_name_and_logged()
+    {
+        var logger = new CapturingLogger();
+        var mapper = new ItemMapper(logger);
+        var doc = FrontMatterSerializer.Parse("---\ntype: bugs\nnextId: 4\n---\n");
+
+        var meta = mapper.ToListMetadata(doc, "Tasks");
+
+        meta.Type.Should().Be(ListType.Tasks);
+        meta.NextId.Should().Be(4);
+        logger.Warnings.Should().ContainSingle(w => w.Contains("unknown list type 'bugs'"));
+    }
+
+    [Fact]
+    public void Project_metadata_keeps_unknown_keys_and_defaults_the_rest()
+    {
+        var doc = FrontMatterSerializer.Parse("---\ncolor: red\n---\n\nAbout.\n");
+
+        var meta = Mapper.ToProjectMetadata(doc, "Alpha");
+
+        meta.IsDefault.Should().BeFalse();
+        meta.Created.Should().Be(default);
+        meta.Description.Should().Be("About.\n");
+        meta.ExtraFields.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, object?>("color", "red"));
+        var back = Mapper.ToDocument(meta);
+        back.FrontMatter.Keys.Should().Equal("created", "color");
+    }
+
     [Theory]
     [InlineData("in-progress")]
     [InlineData("InProgress")]

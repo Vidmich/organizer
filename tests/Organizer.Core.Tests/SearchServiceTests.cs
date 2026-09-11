@@ -354,6 +354,8 @@ public sealed class SearchServiceTests : IAsyncLifetime
         watch.Stop();
 
         hits.Should().HaveCount(5000);
-        watch.ElapsedMilliseconds.Should().BeLessThan(100);
+        // Coverage instrumentation (coverlet injects a tracker type into the assembly) slows the hot loop several times over.
+        bool instrumented = typeof(SearchService).Assembly.GetTypes().Any(t => t.Namespace == "Coverlet.Core.Instrumentation.Tracker");
+        watch.ElapsedMilliseconds.Should().BeLessThan(instrumented ? 1000 : 100);
     }
 }

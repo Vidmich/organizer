@@ -94,6 +94,28 @@ public sealed class FileOrganizerStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task LoadAll_tolerates_corrupt_metadata_files_and_logs()
+    {
+        var logger = new CapturingLogger<FileOrganizerStore>();
+        var store = _tmp.NewStore(_time, logger);
+        _tmp.WriteFile("P/_project.md", "---\ncreated: [unclosed\n---\n");
+        _tmp.WriteFile("P/Tasks/_list.md", "---\ntype: [unclosed\n---\n");
+        _tmp.WriteFile("P/Tasks/0003-t.md", "---\nid: 3\ntitle: T\n---\n");
+
+        var projects = await store.LoadAllAsync();
+
+        var p = projects.Single(x => x.Name == "P");
+        p.Created.Should().Be(default, "unreadable project metadata is replaced by defaults");
+        var tasks = p.Lists.Single();
+        tasks.Type.Should().Be(ListType.Tasks, "the type is inferred from the folder name");
+        tasks.Items.Select(i => i.Id).Should().Equal(3);
+        tasks.NextId.Should().Be(4);
+        logger.Errors.Should().HaveCount(2)
+            .And.Contain(e => e.Contains("_project.md"))
+            .And.Contain(e => e.Contains("_list.md"));
+    }
+
+    [Fact]
     public async Task Existing_default_project_is_recognized_by_folder_name()
     {
         Directory.CreateDirectory(_tmp.Sub(Project.DefaultName));
@@ -282,6 +304,24 @@ public sealed class FileOrganizerStoreTests : IDisposable
         var next = await _store.CreateItemAsync(list, new Issue { Title = "y" });
         next.Id.Should().Be(2);
         await AssertDiskMatchesModel(project);
+    }
+
+    [Fact]
+    public async Task RenameList_to_same_name_is_noop_and_to_existing_throws()
+    {
+        var project = await _store.CreateProjectAsync("P");
+        var issues = await _store.CreateListAsync(project, "Issues", ListType.Issues);
+        await _store.CreateListAsync(project, "Notes", ListType.Notes);
+        DateTime before = Directory.GetLastWriteTimeUtc(issues.Path);
+
+        await _store.RenameListAsync(issues, "Issues");
+        await _store.RenameListAsync(issues, " Issues ");
+        var act = () => _store.RenameListAsync(issues, "notes");
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*'notes'*");
+        issues.Name.Should().Be("Issues");
+        Directory.GetLastWriteTimeUtc(issues.Path).Should().Be(before);
+        project.Lists.Select(l => l.Name).Should().Equal("Issues", "Notes");
     }
 
     [Fact]
@@ -503,6 +543,22 @@ public sealed class FileOrganizerStoreTests : IDisposable
         _store.SelfWrites.IsSelfWrite(oldPath).Should().BeTrue();
         _store.SelfWrites.IsSelfWrite(issue.FilePath).Should().BeTrue();
         await AssertDiskMatchesModel(project);
+    }
+
+    [Fact]
+    public async Task SaveItem_refuses_to_rename_over_a_foreign_file()
+    {
+        var (_, list) = await NewProjectAndList("P", "Issues", ListType.Issues);
+        var issue = await _store.CreateItemAsync(list, new Issue { Title = "Old" });
+        _tmp.WriteFile("P/Issues/0001-new.md", "---\nid: 1\ntitle: Someone else\n---\n");
+
+        issue.Title = "New";
+        var act = () => _store.SaveItemAsync(issue);
+
+        await act.Should().ThrowAsync<IOException>().WithMessage("*already exists*");
+        issue.FilePath.Should().Be(_tmp.Sub("P", "Issues", "0001-old.md"));
+        _tmp.ReadFile("P/Issues/0001-old.md").Should().Contain("title: Old");
+        _tmp.ReadFile("P/Issues/0001-new.md").Should().Contain("title: Someone else");
     }
 
     [Fact]

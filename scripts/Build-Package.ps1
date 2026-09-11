@@ -3,14 +3,14 @@
   Builds, tests and packages Organizer: a self-contained MSIX package and a portable zip.
 
 .DESCRIPTION
-  Steps: dotnet restore + build (solution) -> dotnet test (Core, Mcp; TRX results) ->
+  Steps: dotnet restore + build (solution) -> Test-Coverage.ps1 (all test projects; TRX + coverage) ->
   dotnet publish (portable, WindowsPackageType=None) -> zip -> dotnet publish (MSIX) -> copy.
   Output (default .\artifacts):
     Organizer-<version>-<platform>.msix            unsigned unless -PfxPath / SIGNING_PFX_PATH is given
                                                    (Windows does not install unsigned app packages: see Sign-Package.ps1)
     Organizer-<version>-<platform>.cer             the signing certificate's public part (signed builds only)
     Organizer-<version>-<platform>-portable.zip    unpackaged build, extract and run Organizer.exe
-    SHA256SUMS.txt, test-results\*.trx
+    SHA256SUMS.txt, test-results\ (TRX, cobertura, coverage-summary.md)
   The version comes from <Version> in Directory.Build.props unless -Version is given (a release
   tag "v1.2.3" is accepted). The MSIX Publisher is stamped from the signing certificate's subject.
 
@@ -85,11 +85,7 @@ Run @('dotnet', 'build', (Join-Path $root 'Organizer.sln'), '-c', $Configuration
 
 if (-not $SkipTests) {
   Step 'Test'
-  $results = Join-Path $Output 'test-results'
-  foreach ($project in 'Organizer.Core.Tests', 'Organizer.Mcp.Tests') {
-    Run @('dotnet', 'test', (Join-Path $root "tests\$project"), '-c', $Configuration, '--no-build', '-nologo',
-      '--logger', "trx;LogFileName=$project.trx", '--results-directory', $results)
-  }
+  & (Join-Path $PSScriptRoot 'Test-Coverage.ps1') -Configuration $Configuration -NoBuild -Output (Join-Path $Output 'test-results')
 }
 
 $publishArgs = @('dotnet', 'publish', $app, '-c', $Configuration, "-p:Platform=$Platform", '-r', $rid,

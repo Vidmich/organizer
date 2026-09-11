@@ -57,17 +57,21 @@ jobs:
           if ($env:APP_VERSION) { $extra += "-p:Version=$env:APP_VERSION" }
           dotnet build Organizer.sln -c Release --no-restore @extra
 
+      # All test projects with coverlet; fails when Organizer.Core line coverage drops below 80 %.
+      # The per-assembly table lands in the job summary.
       - name: Test
-        run: >
-          dotnet test Organizer.sln -c Release --no-build
-          --logger "trx" --results-directory artifacts/test-results
+        shell: pwsh
+        run: ./scripts/Test-Coverage.ps1 -Configuration Release -NoBuild
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-results
-          path: artifacts/test-results/*.trx
+          path: |
+            artifacts/test-results/*.trx
+            artifacts/test-results/**/coverage.cobertura.xml
+            artifacts/test-results/coverage-summary.md
           if-no-files-found: ignore
 
       # Publishes the self-contained x64 app twice: portable zip and MSIX (see the script).
