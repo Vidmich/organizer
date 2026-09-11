@@ -1,7 +1,7 @@
 ---
 id: 2
 title: Data model and Markdown file format
-status: todo
+status: done
 depends: [1]
 ---
 

@@ -1,0 +1,87 @@
+namespace Organizer.Core.Model;
+
+/// <summary>Base class for everything stored as an individual <c>NNNN-slug.md</c> file.</summary>
+public abstract class Item
+{
+    /// <summary>Sequential id, unique within its list. Authoritative value lives in front matter.</summary>
+    public int Id { get; set; }
+
+    public string Title { get; set; } = "";
+
+    /// <summary>URL/file-safe form of <see cref="Title"/>.</summary>
+    public string Slug => SlugHelper.ToSlug(Title);
+
+    /// <summary>Canonical file name for this item: <c>0012-crash-on-start.md</c>.</summary>
+    public string FileName => SlugHelper.ToItemFileName(Id, Title);
+
+    /// <summary>Markdown body (everything after the front matter). Uses <c>\n</c> line endings.</summary>
+    public string Body { get; set; } = "";
+
+    public DateTimeOffset Created { get; set; }
+
+    public DateTimeOffset Updated { get; set; }
+
+    /// <summary>Manual sort position within the list. Lower comes first; ties broken by <see cref="Id"/>.</summary>
+    public int Order { get; set; }
+
+    public IList<string> Tags { get; set; } = new List<string>();
+
+    /// <summary>Absolute path of the backing file; empty until persisted.</summary>
+    public string FilePath { get; set; } = "";
+
+    /// <summary>Line ending style of the backing file, preserved on save. <c>\n</c> for new items.</summary>
+    public string LineEnding { get; set; } = "\n";
+
+    /// <summary>Front-matter keys this app doesn't understand. Preserved verbatim on save.</summary>
+    public IDictionary<string, object?> ExtraFields { get; } = new OrderedDictionary<string, object?>(StringComparer.Ordinal);
+
+    public abstract ListType ListType { get; }
+
+    /// <summary>Creates an empty item of the right subclass for a list type.</summary>
+    public static Item CreateFor(ListType type) => type switch
+    {
+        ListType.Issues => new Issue(),
+        ListType.Tasks => new TaskItem(),
+        ListType.Notes => new Note(),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+    };
+
+    public override string ToString() => $"#{Id} {Title}";
+}
+
+/// <summary>Bug / issue with a workflow status.</summary>
+public sealed class Issue : Item
+{
+    public IssueStatus Status { get; set; } = IssueStatus.Open;
+
+    public Priority Priority { get; set; } = Priority.Medium;
+
+    public IList<string> Labels { get; set; } = new List<string>();
+
+    public bool IsClosed => Status is IssueStatus.Resolved or IssueStatus.Closed;
+
+    public override ListType ListType => ListType.Issues;
+}
+
+/// <summary>Task or milestone. A milestone is a task that groups other tasks via <see cref="ParentId"/>.</summary>
+public sealed class TaskItem : Item
+{
+    public bool Done { get; set; }
+
+    public DateOnly? Due { get; set; }
+
+    public Priority Priority { get; set; } = Priority.Medium;
+
+    /// <summary>Id of the milestone this task belongs to, within the same list.</summary>
+    public int? ParentId { get; set; }
+
+    public bool IsMilestone { get; set; }
+
+    public override ListType ListType => ListType.Tasks;
+}
+
+/// <summary>Free-form note.</summary>
+public sealed class Note : Item
+{
+    public override ListType ListType => ListType.Notes;
+}
