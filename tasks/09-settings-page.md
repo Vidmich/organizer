@@ -73,8 +73,8 @@ switching back showed the old projects), startup toggles, Run at Windows startup
   `McpServerStatus` (`Stopped | Starting | Running | Error`, port, error text, `Url`) and `McpEndpoint`
   (`http://localhost:{port}/mcp`, `ClientConfigJson`). `Services/McpController` applies the settings to the host
   (start on launch when enabled, stop when disabled, restart when the port changes) and feeds the status bar
-  (`MainViewModel.McpStatusText`) and the settings page. Until task 10 the host is `PlaceholderMcpServerHost`,
-  which reports `Error: The MCP server is not built yet (task 10)` when enabled.
+  (`MainViewModel.McpStatusText`) and the settings page. Task 10 provides the host (`McpServerHost`); until then a
+  placeholder reported `Error: The MCP server is not built yet (task 10)`.
 - Port: the `NumberBox` has no min/max so an out-of-range value shows the inline error from
   `SettingsValidator.ValidatePort` and disables Apply; Apply is enabled only for a valid, changed port.
 - Run at Windows startup: `Services/StartupRegistration` reads/writes `HKCU\...\CurrentVersion\Run\Organizer`
@@ -83,8 +83,7 @@ switching back showed the old projects), startup toggles, Run at Windows startup
   (`docs\data-folder.md`) and opened from About (`ShellLauncher.OpenTextFile`, Notepad when `.md` has no handler).
 - `PlaceholderPage` is gone; `NavigationService.NavigateToSettings` shows the real page.
 Hooks for later tasks:
-- 10: implement `IMcpServerHost` in `Organizer.Mcp` and replace the `PlaceholderMcpServerHost` registration in
-  `App.ConfigureServices`; `McpController` and both status displays need no change. Report port-in-use as
-  `McpServerState.Error` with a message.
+- 10 (done): `McpServerHost` implements `IMcpServerHost` and is registered in `App.ConfigureServices`; port-in-use
+  shows as `Error: Port N is already in use.`.
 - 13: `StartMinimized` / `MinimizeToTray` are already editable; the tray tooltip can use `McpController.Status`.
   The Run entry starts the app without arguments, so `StartMinimized` decides whether the window shows.

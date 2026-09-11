@@ -14,6 +14,8 @@ Find any item across all projects by text, and filter list views by metadata.
 
 ### Core (`Organizer.Core`)
 - `ISearchService { IReadOnlyList<SearchHit> Search(SearchQuery q); }` over the in-memory repository (no external index in v1).
+  - Task 10 shipped a stop-gap `Organizer.Mcp.Tools.SimpleSearch` (AND over title/labels/tags/body, `#id`, title >
+    labels > body ranking, 60-char snippet radius) behind the `search` tool; replace it with this service.
 - `SearchQuery { string Text; string? Project; ListType? Type; IssueStatus? Status; bool? Done; Priority? Priority; string? Label; int Limit = 50; }`
 - Matching: case-insensitive, all terms must match (AND) across title, body, labels/tags; `#12` matches id; supports simple prefixes: `project:foo`, `type:issues`, `status:open`, `label:ui`, `is:done`, `is:open`.
 - Ranking: title match > label match > body match; then updated desc.

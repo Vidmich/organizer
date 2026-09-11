@@ -1,7 +1,7 @@
 ---
 id: 10
 title: MCP server (Streamable HTTP, in-process)
-status: todo
+status: done
 depends: [3, 5]
 ---
 
@@ -66,3 +66,48 @@ Authentication, remote binding, stdio transport.
 
 ## Depends on
 03, 05.
+
+## Implementation notes
+Done in `Organizer.Mcp` (host, tools, resource) with the app only swapping one DI registration. Verified by the
+Mcp test suite (25 tests over the real HTTP transport) and live against the running app on a scratch data folder:
+status bar and settings page show `Listening on http://localhost:8765/mcp`, `GET /health` answers, the SDK client
+lists 14 tools and `create_item` on `Demo/Issues` showed up in the list page without a refresh; disabling closed the
+port (connection refused), enabling reopened it, Apply with a new port moved the listener, a port occupied by another
+process gave `Error: Port 8765 is already in use.` without crashing, and app exit stopped the server.
+- `Hosting/McpServerHost` implements `IMcpServerHost`: `WebApplication.CreateSlimBuilder` + Kestrel `ListenLocalhost`
+  (127.0.0.1 and ::1, nothing else), `AddMcpServer().WithHttpTransport(Stateless).WithTools<OrganizerTools>()
+  .WithResources<OrganizerResources>()`, `MapMcp("/mcp")`, `GET /health` → `{ status, version, dataPath, projects }`.
+  Start/stop are gated; a bind failure ends in `Error` ("Port N is already in use." for `AddressInUseException`);
+  stop waits at most 1 s (`StopTimeout`, also the host's `ShutdownTimeout`) and then aborts connections. The inner
+  host logs through the app's `ILoggerFactory` (forwarding provider); `Microsoft.*`, `System.*` and
+  `ModelContextProtocol.*` are filtered to warnings, the console lifetime is replaced by a no-op.
+- Server info `organizer` / assembly version (`McpAssembly.Version`), with `ServerInstructions` describing the model.
+  Session mode is stateless (the 2026-07-28 revision dropped sessions); clients using the older `initialize`
+  handshake are served on the same endpoint (covered by a test with protocol version 2025-06-18).
+- `Hosting/IRepositoryAccessor` hands the tools the repository of the folder that is open right now
+  (`App/Services/WorkspaceRepositoryAccessor` over `IWorkspaceService`; `FixedRepositoryAccessor` for tests). Every
+  call resolves it afresh, so switching the data folder needs no server restart; with no folder open the tools
+  answer "No data folder is open.".
+- `Tools/OrganizerTools`: the 14 tools from the table, `[Description]` on every method and parameter, annotations
+  (`ReadOnly`, `Destructive`, `Idempotent`, `OpenWorld = false`). Enums travel as their front-matter names
+  (`issues`, `in-progress`, ...), dates as `yyyy-MM-dd`. `list_items` returns a page object
+  `{ project, list, type, total, offset, limit, items }` (default limit 100) rather than a bare array so clients can
+  page; `create_item` takes the type-specific fields flat, `update_item` takes them in `patch` (`due: ""` clears the
+  date, `parent: 0` detaches); `delete_project` / `delete_list` need `confirm: true` (defaults to false so the
+  message is the tool's, not the SDK's binding error). Type-specific fields on the wrong list type, unknown names,
+  bad enum values, store rules (default project, duplicates, invalid names) and disk errors surface as `McpException`
+  → `isError` result `An error occurred invoking 'tool': <message>`; anything else stays generic.
+- `search` uses `Tools/SimpleSearch` (case-insensitive AND over title, labels/tags, body; `#12` = id; ranking
+  title > labels > body, then updated desc; ±60-char snippet) until task 11's search service exists.
+- `Resources/OrganizerResources`: `organizer://{project}/{list}/{id}` returns the item's Markdown file as
+  `text/markdown` (names percent-encoded).
+- Tests: `McpTestHost` starts a host on a free port over a temp folder and connects the SDK's `HttpClientTransport`
+  client; `McpServerHostTests` (lifecycle, port in use, restart, health, handshake clients) and
+  `OrganizerToolsTests` (discovery, every tool positive + negative, disk truth, filters/paging, search, resource).
+Hooks for later tasks:
+- 11: replace `SimpleSearch` in the `search` tool with the Core `ISearchService` (same hit shape: project, list,
+  id, title, type, snippet, score).
+- 13: the tray tooltip can show `McpController.Status`; nothing in the host needs to change.
+- 14: the App now depends on the `Microsoft.AspNetCore.App` shared framework (transitively through Organizer.Mcp);
+  the self-contained publish bundles it, a framework-dependent build needs the ASP.NET Core 10 runtime installed.
+- 16: extend `OrganizerToolsTests` / `McpServerHostTests`; the fixture (`McpTestHost`, `TempDataFolder`) is in place.

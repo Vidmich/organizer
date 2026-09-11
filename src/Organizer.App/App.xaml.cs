@@ -123,8 +123,9 @@ public partial class App : Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<MainWindow>();
 
-        // MCP: the controller follows the settings; task 10 replaces the placeholder host with the real one.
-        services.AddSingleton<IMcpServerHost, PlaceholderMcpServerHost>();
+        // MCP: the server reads the open workspace; the controller starts/stops it as the settings say.
+        services.AddSingleton<IRepositoryAccessor, WorkspaceRepositoryAccessor>();
+        services.AddSingleton<IMcpServerHost>(sp => new McpServerHost(sp.GetRequiredService<IRepositoryAccessor>(), sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<McpController>();
 
         return services.BuildServiceProvider();

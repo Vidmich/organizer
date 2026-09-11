@@ -1,0 +1,261 @@
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Protocol;
+using Organizer.Core.Settings;
+using Organizer.Mcp.Resources;
+using Organizer.Mcp.Tools;
+
+namespace Organizer.Mcp.Hosting;
+
+/// <summary>
+/// The in-process MCP server: a slim ASP.NET Core host bound to the loopback interface that serves
+/// the Streamable HTTP endpoint (<see cref="McpEndpoint.Path"/>) and <c>GET /health</c>. Start and
+/// stop are serialized; a failed start (typically: port in use) ends in
+/// <see cref="McpServerState.Error"/> instead of throwing. Logs go to the caller's
+/// <see cref="ILoggerFactory"/>, so the app's log file gets them.
+/// </summary>
+public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
+{
+    /// <summary>How long a stop waits for in-flight requests before connections are aborted.</summary>
+    public static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(1);
+
+    /// <summary>Path of the health endpoint.</summary>
+    public const string HealthPath = "/health";
+
+    private static readonly JsonSerializerOptions HealthJson = new(JsonSerializerDefaults.Web);
+
+    private readonly IRepositoryAccessor _repositories;
+    private readonly ILoggerFactory _loggers;
+    private readonly ILogger _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private WebApplication? _app;
+    private McpServerStatus _status = McpServerStatus.Stopped(AppSettings.DefaultMcpPort);
+
+    public McpServerHost(IRepositoryAccessor repositories, ILoggerFactory? loggers = null)
+    {
+        _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
+        _loggers = loggers ?? NullLoggerFactory.Instance;
+        _logger = _loggers.CreateLogger<McpServerHost>();
+    }
+
+    /// <summary>Version reported to clients and by <c>/health</c>.</summary>
+    public static string Version => McpAssembly.Version;
+
+    public McpServerStatus Status => Volatile.Read(ref _status);
+
+    public event EventHandler<McpServerStatus>? StatusChanged;
+
+    public async Task StartAsync(int port, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_app is not null)
+            {
+                if (Status.IsRunning && Status.Port == port)
+                {
+                    return;
+                }
+
+                await StopCoreAsync(ct).ConfigureAwait(false);
+            }
+
+            Set(new McpServerStatus(McpServerState.Starting, port));
+            if (port is < 1 or > 65535)
+            {
+                Set(new McpServerStatus(McpServerState.Error, port, $"Port {port} is not valid; use 1024-65535."));
+                return;
+            }
+
+            WebApplication app;
+            try
+            {
+                app = Build(port);
+                await app.StartAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                string message;
+                if (IsAddressInUse(ex))
+                {
+                    message = $"Port {port} is already in use.";
+                    _logger.LogWarning("The MCP server could not start: {Message}", message);
+                }
+                else
+                {
+                    message = ex.Message;
+                    _logger.LogError(ex, "The MCP server could not start on port {Port}", port);
+                }
+
+                Set(new McpServerStatus(McpServerState.Error, port, message));
+                return;
+            }
+
+            _app = app;
+            Set(new McpServerStatus(McpServerState.Running, port));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task StopAsync(CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await StopCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _gate.Dispose();
+    }
+
+    private async Task StopCoreAsync(CancellationToken ct)
+    {
+        WebApplication? app = _app;
+        _app = null;
+        if (app is not null)
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(StopTimeout);
+            try
+            {
+                await app.StopAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning("The MCP server did not stop within {Timeout}; open connections were aborted", StopTimeout);
+            }
+            finally
+            {
+                await app.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+
+        if (Status.State != McpServerState.Stopped)
+        {
+            Set(McpServerStatus.Stopped(Status.Port));
+        }
+    }
+
+    private WebApplication Build(int port)
+    {
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            ApplicationName = "Organizer.Mcp",
+            EnvironmentName = Environments.Production,
+            ContentRootPath = AppContext.BaseDirectory,
+        });
+
+        // Log through the app's factory; framework and SDK chatter stays out unless it is a warning
+        // (the tools log every change themselves).
+        builder.Logging.ClearProviders();
+        builder.Logging.AddProvider(new ForwardingLoggerProvider(_loggers));
+        builder.Logging.SetMinimumLevel(LogLevel.Trace);
+        builder.Logging.AddFilter("Microsoft", LogLevel.Warning);
+        builder.Logging.AddFilter("System", LogLevel.Warning);
+        builder.Logging.AddFilter("ModelContextProtocol", LogLevel.Warning);
+
+        // No console: nothing should hook Ctrl+C or process exit, and a stop must not wait 30 s for drains.
+        builder.Services.Replace(ServiceDescriptor.Singleton<IHostLifetime, NoopHostLifetime>());
+        builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = StopTimeout);
+
+        // Loopback only (both 127.0.0.1 and ::1, so "localhost" resolves either way).
+        builder.WebHost.ConfigureKestrel(k => k.ListenLocalhost(port));
+
+        builder.Services.AddSingleton(_repositories);
+        builder.Services
+            .AddMcpServer(o =>
+            {
+                o.ServerInfo = new Implementation { Name = McpAssembly.ServerName, Title = "Organizer", Version = Version };
+                o.ServerInstructions = ServerInstructions;
+            })
+            .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
+            .WithTools<OrganizerTools>()
+            .WithResources<OrganizerResources>();
+
+        WebApplication app = builder.Build();
+        app.MapMcp(McpEndpoint.Path);
+        app.MapGet(HealthPath, (IRepositoryAccessor repositories) =>
+        {
+            var repository = repositories.Current;
+            var report = new HealthReport(
+                "ok",
+                Version,
+                repository?.Store.RootPath,
+                repository is { IsLoaded: true } ? repository.Projects.Count : 0);
+            return Results.Text(JsonSerializer.Serialize(report, HealthJson), "application/json");
+        });
+        return app;
+    }
+
+    private void Set(McpServerStatus status)
+    {
+        if (status == Status)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _status, status);
+        StatusChanged?.Invoke(this, status);
+    }
+
+    private static bool IsAddressInUse(Exception ex)
+    {
+        for (Exception? e = ex; e is not null; e = e.InnerException)
+        {
+            if (e is AddressInUseException || e is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private const string ServerInstructions =
+        "Organizer keeps projects, each with lists of type issues, tasks or notes, each list holding numbered items. " +
+        "Address projects and lists by name and items by their id within a list (the default project is 'No project'). " +
+        "Call list_projects first to see what exists; list_items and search find items; create_/update_/delete_/move_item change them. " +
+        "Item bodies are Markdown.";
+
+    /// <summary>Body of <c>GET /health</c>.</summary>
+    internal sealed record HealthReport(string Status, string Version, string? DataPath, int Projects);
+
+    /// <summary>Creates loggers on another factory, so the web host logs where the app logs.</summary>
+    private sealed class ForwardingLoggerProvider(ILoggerFactory target) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string categoryName) => target.CreateLogger(categoryName);
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Host lifetime that neither waits for nor listens to anything (replaces the console lifetime).</summary>
+    private sealed class NoopHostLifetime : IHostLifetime
+    {
+        public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+}
