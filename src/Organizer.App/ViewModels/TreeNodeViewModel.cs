@@ -1,0 +1,130 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace Organizer.App.ViewModels;
+
+public enum TreeNodeKind
+{
+    Project,
+    List,
+    Item,
+}
+
+/// <summary>
+/// One row of the navigation tree. Nodes wrap a Core model object, expose what the template
+/// binds to (<see cref="Name"/>, <see cref="Glyph"/>, <see cref="Children"/>) and carry the
+/// inline-rename state. Commands live on <see cref="Owner"/> and take the node as parameter.
+/// </summary>
+public abstract partial class TreeNodeViewModel : ObservableObject
+{
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Glyph { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool IsExpanded { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsEditing { get; set; }
+
+    [ObservableProperty]
+    public partial string EditText { get; set; } = "";
+
+    protected TreeNodeViewModel(MainViewModel owner, TreeNodeViewModel? parent)
+    {
+        Owner = owner ?? throw new ArgumentNullException(nameof(owner));
+        Parent = parent;
+    }
+
+    public MainViewModel Owner { get; }
+
+    public TreeNodeViewModel? Parent { get; }
+
+    public ObservableCollection<TreeNodeViewModel> Children { get; } = [];
+
+    public abstract TreeNodeKind Kind { get; }
+
+    /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c> or <c>Project/List/12</c>.</summary>
+    public abstract string Path { get; }
+
+    /// <summary>Folder shown by "Open folder in Explorer".</summary>
+    public abstract string FolderPath { get; }
+
+    public abstract string Tooltip { get; }
+
+    public virtual bool CanRename => true;
+
+    public virtual bool CanDelete => true;
+
+    public bool IsProject => Kind == TreeNodeKind.Project;
+
+    public bool IsList => Kind == TreeNodeKind.List;
+
+    public bool IsItem => Kind == TreeNodeKind.Item;
+
+    /// <summary>Re-reads <see cref="Name"/>, <see cref="Glyph"/> and the derived properties from the model.</summary>
+    public virtual void Refresh()
+    {
+        OnPropertyChanged(nameof(Path));
+        OnPropertyChanged(nameof(FolderPath));
+        OnPropertyChanged(nameof(Tooltip));
+    }
+
+    public IEnumerable<TreeNodeViewModel> Ancestors()
+    {
+        for (TreeNodeViewModel? node = Parent; node is not null; node = node.Parent)
+        {
+            yield return node;
+        }
+    }
+
+    public IEnumerable<TreeNodeViewModel> Descendants()
+    {
+        foreach (TreeNodeViewModel child in Children)
+        {
+            yield return child;
+            foreach (TreeNodeViewModel grandChild in child.Descendants())
+            {
+                yield return grandChild;
+            }
+        }
+    }
+
+    public bool IsAncestorOf(TreeNodeViewModel node) => node.Ancestors().Contains(this);
+
+    public void BeginEdit()
+    {
+        if (!CanRename)
+        {
+            return;
+        }
+
+        EditText = Name;
+        IsEditing = true;
+    }
+
+    public void CancelEdit()
+    {
+        IsEditing = false;
+        EditText = Name;
+    }
+
+    /// <summary>Ends inline editing and asks the owner to apply the new name when it changed.</summary>
+    public Task CommitEditAsync()
+    {
+        if (!IsEditing)
+        {
+            return Task.CompletedTask;
+        }
+
+        IsEditing = false;
+        string newName = EditText.Trim();
+        return newName.Length == 0 || newName == Name ? Task.CompletedTask : Owner.RenameNodeAsync(this, newName);
+    }
+
+    partial void OnIsExpandedChanged(bool value) => Owner.OnNodeExpansionChanged(this);
+
+    public override string ToString() => $"{Kind} {Path}";
+}

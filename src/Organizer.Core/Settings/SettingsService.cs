@@ -221,6 +221,15 @@ public sealed class SettingsService : ISettingsService, IDisposable
         }
 
         settings.LastSelectedPath = string.IsNullOrWhiteSpace(doc.LastSelectedPath) ? null : doc.LastSelectedPath;
+        if (doc.ExpandedPaths is not null)
+        {
+            settings.ExpandedPaths = doc.ExpandedPaths
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p!)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+        }
+
         return settings;
     }
 

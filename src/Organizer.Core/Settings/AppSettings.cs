@@ -69,6 +69,9 @@ public sealed class AppSettings
     /// <summary>Tree node to reselect on start (<c>Project/List/Id</c>), or null.</summary>
     public string? LastSelectedPath { get; set; }
 
+    /// <summary>Tree nodes (<c>Project</c> or <c>Project/List</c>) that were expanded when the app last ran.</summary>
+    public IReadOnlyList<string> ExpandedPaths { get; set; } = [];
+
     private static readonly (string Name, Func<AppSettings, AppSettings, bool> Same)[] Properties =
     [
         (nameof(Theme), (a, b) => a.Theme == b.Theme),
@@ -79,12 +82,13 @@ public sealed class AppSettings
         (nameof(MinimizeToTray), (a, b) => a.MinimizeToTray == b.MinimizeToTray),
         (nameof(Window), (a, b) => a.Window == b.Window),
         (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
+        (nameof(ExpandedPaths), (a, b) => a.ExpandedPaths.SequenceEqual(b.ExpandedPaths, StringComparer.Ordinal)),
     ];
 
     /// <summary>Property names in declaration order; the same names appear in <see cref="SettingsChangedEventArgs.Properties"/>.</summary>
     public static IReadOnlyList<string> PropertyNames { get; } = Properties.Select(p => p.Name).ToArray();
 
-    /// <summary>Shallow copy; <see cref="WindowPlacement"/> is immutable so sharing it is safe.</summary>
+    /// <summary>Shallow copy; <see cref="WindowPlacement"/> and <see cref="ExpandedPaths"/> are treated as immutable so sharing them is safe.</summary>
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     /// <summary>Overwrites every property with the values from <paramref name="source"/>.</summary>
@@ -99,6 +103,7 @@ public sealed class AppSettings
         MinimizeToTray = source.MinimizeToTray;
         Window = source.Window;
         LastSelectedPath = source.LastSelectedPath;
+        ExpandedPaths = source.ExpandedPaths;
     }
 
     /// <summary>Names of the properties whose values differ from <paramref name="other"/>. Data paths compare case-insensitively.</summary>

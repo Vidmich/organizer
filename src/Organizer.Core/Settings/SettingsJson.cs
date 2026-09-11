@@ -25,6 +25,8 @@ internal sealed class SettingsDocument
     public WindowPlacement? Window { get; set; }
 
     public string? LastSelectedPath { get; set; }
+
+    public List<string?>? ExpandedPaths { get; set; }
 }
 
 /// <summary>Source-generated serializer: indented, camelCase, enums as names, comments and trailing commas tolerated.</summary>

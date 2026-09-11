@@ -3,13 +3,477 @@
     x:Class="Organizer.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:Organizer.App"
+    xmlns:vm="using:Organizer.App.ViewModels"
     Title="Organizer">
 
-    <Grid>
-        <TextBlock
-            HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Style="{StaticResource SubtitleTextBlockStyle}"
-            Text="Organizer" />
+    <Grid x:Name="Root">
+        <Grid.Resources>
+            <!--  Project → List → Item templates. Commands live on the node's Owner (MainViewModel).  -->
+            <DataTemplate x:Key="ProjectTemplate" x:DataType="vm:ProjectNodeVm">
+                <TreeViewItem
+                    IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                    ItemsSource="{x:Bind Children}"
+                    ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                    <TreeViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutSubItem Text="New list">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind NewListCommand}"
+                                    CommandParameter="Issues"
+                                    Text="Issues">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE7BA;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind NewListCommand}"
+                                    CommandParameter="Tasks"
+                                    Text="Tasks / Milestones">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE73A;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                                <MenuFlyoutItem
+                                    Command="{x:Bind NewListCommand}"
+                                    CommandParameter="Notes"
+                                    Text="Notes">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE70B;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.RenameCommand}"
+                                CommandParameter="{x:Bind}"
+                                IsEnabled="{x:Bind CanRename}"
+                                KeyboardAcceleratorTextOverride="F2"
+                                Text="Rename">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8AC;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.DeleteCommand}"
+                                CommandParameter="{x:Bind}"
+                                IsEnabled="{x:Bind CanDelete}"
+                                KeyboardAcceleratorTextOverride="Del"
+                                Text="Delete">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Open folder in Explorer">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE838;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon FontSize="14" Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            FontWeight="SemiBold"
+                            Text="{x:Bind Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}" />
+                        <TextBox
+                            Grid.Column="1"
+                            KeyDown="RenameBox_KeyDown"
+                            Loaded="RenameBox_Loaded"
+                            LostFocus="RenameBox_LostFocus"
+                            Text="{x:Bind EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Unloaded="RenameBox_Unloaded"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsEditing), Mode=OneWay}" />
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+
+            <DataTemplate x:Key="ListTemplate" x:DataType="vm:ListNodeVm">
+                <TreeViewItem
+                    IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                    ItemsSource="{x:Bind Children}"
+                    ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                    <TreeViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewItemCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Ctrl+N"
+                                Text="New item">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.RenameCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="F2"
+                                Text="Rename">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8AC;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.DeleteCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Del"
+                                Text="Delete">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Open folder in Explorer">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE838;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon FontSize="14" Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}" />
+                        <TextBox
+                            Grid.Column="1"
+                            KeyDown="RenameBox_KeyDown"
+                            Loaded="RenameBox_Loaded"
+                            LostFocus="RenameBox_LostFocus"
+                            Text="{x:Bind EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Unloaded="RenameBox_Unloaded"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsEditing), Mode=OneWay}" />
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+
+            <DataTemplate x:Key="ItemTemplate" x:DataType="vm:ItemNodeVm">
+                <TreeViewItem ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                    <TreeViewItem.ContextFlyout>
+                        <MenuFlyout Opening="ItemMenu_Opening">
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Enter"
+                                Text="Open">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8A7;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.RenameCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="F2"
+                                Text="Rename">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8AC;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.DeleteCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Del"
+                                Text="Delete">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSubItem Tag="move" Text="Move to">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE8DE;" />
+                                </MenuFlyoutSubItem.Icon>
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.CopyLinkCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Copy link">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE71B;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenFileCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Open file in default editor">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8E5;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Show in Explorer">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE838;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            FontSize="14"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}" />
+                        <TextBox
+                            Grid.Column="1"
+                            KeyDown="RenameBox_KeyDown"
+                            Loaded="RenameBox_Loaded"
+                            LostFocus="RenameBox_LostFocus"
+                            Text="{x:Bind EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Unloaded="RenameBox_Unloaded"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsEditing), Mode=OneWay}" />
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+
+            <local:TreeNodeTemplateSelector
+                x:Key="NodeTemplateSelector"
+                ItemTemplate="{StaticResource ItemTemplate}"
+                ListTemplate="{StaticResource ListTemplate}"
+                ProjectTemplate="{StaticResource ProjectTemplate}" />
+        </Grid.Resources>
+
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator
+                Key="N"
+                Invoked="NewItemAccelerator_Invoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="N"
+                Invoked="NewProjectAccelerator_Invoked"
+                Modifiers="Control,Shift" />
+            <KeyboardAccelerator Key="F5" Invoked="RefreshAccelerator_Invoked" />
+            <!--  Ctrl+, is added in code: VirtualKey has no member for the comma key.  -->
+        </Grid.KeyboardAccelerators>
+
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!--  Custom title bar: app name + data path. Draggable; caption buttons are native.  -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="LeftPaddingColumn" Width="0" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="RightPaddingColumn" Width="0" />
+            </Grid.ColumnDefinitions>
+            <Image
+                Grid.Column="1"
+                Width="16"
+                Height="16"
+                Margin="16,0,0,0"
+                VerticalAlignment="Center"
+                Source="ms-appx:///Assets/Organizer.ico" />
+            <TextBlock
+                Grid.Column="2"
+                Margin="12,0,0,0"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="Organizer" />
+            <TextBlock
+                Grid.Column="3"
+                Margin="12,0,12,0"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="{x:Bind ViewModel.DataPath, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+        </Grid>
+
+        <!--  Body: tree | splitter | content  -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition
+                    Width="280"
+                    MinWidth="200"
+                    MaxWidth="640" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" MinWidth="240" />
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" Margin="8,0,0,8">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="8,0,4,4">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="Projects" />
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                        <Button
+                            Command="{x:Bind ViewModel.NewProjectCommand}"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="New project (Ctrl+Shift+N)">
+                            <FontIcon FontSize="14" Glyph="&#xE8F4;" />
+                        </Button>
+                        <Button
+                            Command="{x:Bind ViewModel.RefreshCommand}"
+                            Style="{StaticResource SubtleButtonStyle}"
+                            ToolTipService.ToolTip="Reload from disk (F5)">
+                            <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <TreeView
+                    x:Name="Tree"
+                    Grid.Row="1"
+                    CanDragItems="False"
+                    CanReorderItems="False"
+                    ItemInvoked="Tree_ItemInvoked"
+                    ItemTemplateSelector="{StaticResource NodeTemplateSelector}"
+                    ItemsSource="{x:Bind ViewModel.Nodes}"
+                    SelectionChanged="Tree_SelectionChanged"
+                    SelectionMode="Single">
+                    <TreeView.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.NewProjectCommand}"
+                                KeyboardAcceleratorTextOverride="Ctrl+Shift+N"
+                                Text="New project">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8F4;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.RefreshCommand}"
+                                KeyboardAcceleratorTextOverride="F5"
+                                Text="Reload from disk">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE72C;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeView.ContextFlyout>
+                    <TreeView.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="F2" Invoked="RenameAccelerator_Invoked" />
+                        <KeyboardAccelerator Key="Delete" Invoked="DeleteAccelerator_Invoked" />
+                    </TreeView.KeyboardAccelerators>
+                </TreeView>
+
+                <ProgressRing
+                    Grid.Row="1"
+                    Width="32"
+                    Height="32"
+                    IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+
+                <Grid Grid.Row="2" Margin="4,4,4,0">
+                    <Button
+                        Command="{x:Bind ViewModel.OpenSettingsCommand}"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        ToolTipService.ToolTip="Settings (Ctrl+,)">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE713;" />
+                            <TextBlock Text="Settings" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock
+                        Margin="0,0,8,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind vm:MainViewModel.Version}" />
+                </Grid>
+            </Grid>
+
+            <controls:GridSplitter
+                Grid.Column="1"
+                Width="8"
+                ResizeBehavior="PreviousAndNext"
+                ResizeDirection="Columns" />
+
+            <Border
+                Grid.Column="2"
+                Margin="0,0,8,8"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8">
+                <Frame x:Name="ContentFrame" />
+            </Border>
+        </Grid>
+
+        <!--  Non-modal messages  -->
+        <ItemsControl
+            Grid.Row="2"
+            Margin="8,0,8,0"
+            ItemsSource="{x:Bind ViewModel.Messages}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:InfoMessage">
+                    <InfoBar
+                        Title="{x:Bind Title}"
+                        Margin="0,0,0,8"
+                        Closed="InfoBar_Closed"
+                        IsOpen="{x:Bind IsOpen, Mode=TwoWay}"
+                        Message="{x:Bind Message}"
+                        Severity="{x:Bind Severity}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!--  Status bar  -->
+        <Grid
+            Grid.Row="3"
+            Height="28"
+            Padding="16,0"
+            Background="{ThemeResource LayerOnMicaBaseAltFillColorSecondaryBrush}">
+            <TextBlock
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+            <TextBlock
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="{x:Bind ViewModel.McpStatusText, Mode=OneWay}" />
+        </Grid>
     </Grid>
 </Window>

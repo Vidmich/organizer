@@ -42,6 +42,7 @@ public sealed class SettingsServiceTests : IDisposable
         s.MinimizeToTray.Should().BeTrue();
         s.Window.Should().BeNull();
         s.LastSelectedPath.Should().BeNull();
+        s.ExpandedPaths.Should().BeEmpty();
     }
 
     [Fact]
@@ -83,6 +84,7 @@ public sealed class SettingsServiceTests : IDisposable
             writer.Current.MinimizeToTray = false;
             writer.Current.Window = window;
             writer.Current.LastSelectedPath = "Work/Issues/12";
+            writer.Current.ExpandedPaths = ["Work", "Work/Issues"];
             await writer.SaveAsync();
         }
 
@@ -98,6 +100,19 @@ public sealed class SettingsServiceTests : IDisposable
         s.MinimizeToTray.Should().BeFalse();
         s.Window.Should().Be(window);
         s.LastSelectedPath.Should().Be("Work/Issues/12");
+        s.ExpandedPaths.Should().Equal("Work", "Work/Issues");
+    }
+
+    [Fact]
+    public async Task Expanded_paths_drop_blank_and_duplicate_entries()
+    {
+        WriteSettings("{ \"expandedPaths\": [\"Work\", \"\", null, \"Work\", \" \", \"Work/Issues\"] }");
+        using var service = NewService();
+
+        await service.LoadAsync();
+
+        service.Current.ExpandedPaths.Should().Equal("Work", "Work/Issues");
+        _log.Warnings.Should().BeEmpty();
     }
 
     [Fact]

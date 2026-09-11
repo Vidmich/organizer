@@ -1,12 +1,460 @@
+using System.ComponentModel;
+using Microsoft.Extensions.Logging;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Organizer.App.Services;
+using Organizer.App.ViewModels;
+using Organizer.Core.Settings;
+using Windows.Foundation;
+using Windows.Graphics;
+using Windows.System;
 
 namespace Organizer.App;
 
-/// <summary>Main application window. Layout is built out in task 06.</summary>
+/// <summary>
+/// Main window: custom title bar, tree pane, content frame, InfoBar area and status bar. Keeps
+/// the TreeView selection in sync with <see cref="MainViewModel.SelectedNode"/>, hosts the
+/// keyboard shortcuts and persists its placement.
+/// </summary>
 public sealed partial class MainWindow : Window
 {
-    public MainWindow()
+    private const int DefaultWidth = 1200;
+    private const int DefaultHeight = 800;
+    private const VirtualKey CommaKey = (VirtualKey)0xBC; // VK_OEM_COMMA
+
+    private readonly ISettingsService _settings;
+    private readonly ThemeService _theme;
+    private readonly DialogService _dialogs;
+    private readonly NavigationService _navigation;
+    private readonly ILogger<MainWindow> _logger;
+    private RectInt32 _normalBounds;
+    private TreeNodeViewModel? _pendingSelection;
+    private bool _closeApproved;
+
+    public MainWindow(
+        MainViewModel viewModel,
+        ISettingsService settings,
+        ThemeService theme,
+        DialogService dialogs,
+        NavigationService navigation,
+        ILogger<MainWindow> logger)
     {
+        ViewModel = viewModel;
+        _settings = settings;
+        _theme = theme;
+        _dialogs = dialogs;
+        _navigation = navigation;
+        _logger = logger;
+
         InitializeComponent();
+
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBar);
+        if (MicaController.IsSupported())
+        {
+            SystemBackdrop = new MicaBackdrop();
+        }
+
+        string icon = Path.Combine(AppContext.BaseDirectory, "Assets", "Organizer.ico");
+        if (File.Exists(icon))
+        {
+            AppWindow.SetIcon(icon);
+        }
+
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.PreferredMinimumWidth = 640;
+            presenter.PreferredMinimumHeight = 420;
+        }
+
+        RestorePlacement(_settings.Current.Window);
+        _theme.Attach(this);
+        _navigation.Attach(ContentFrame);
+
+        Root.KeyboardAccelerators.Add(new KeyboardAccelerator { Key = CommaKey, Modifiers = VirtualKeyModifiers.Control }.With(SettingsAccelerator_Invoked));
+        Root.Loaded += OnRootLoaded;
+        ViewModel.SelectionRequested += OnSelectionRequested;
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        AppWindow.Changed += OnAppWindowChanged;
+        AppWindow.Closing += OnClosing;
+    }
+
+    public MainViewModel ViewModel { get; }
+
+    // ----- window lifecycle ---------------------------------------------------------------------
+
+    private void OnRootLoaded(object sender, RoutedEventArgs e)
+    {
+        _dialogs.XamlRoot = Root.XamlRoot;
+        UpdateTitleBarInsets();
+        RememberPlacement();
+    }
+
+    private void RememberPlacement()
+    {
+        WindowPlacement? placement = CapturePlacement();
+        if (placement is not null)
+        {
+            ViewModel.SaveWindowPlacement(placement);
+        }
+    }
+
+    private void UpdateTitleBarInsets()
+    {
+        double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
+        AppWindowTitleBar titleBar = AppWindow.TitleBar;
+        LeftPaddingColumn.Width = new GridLength(Math.Max(0, titleBar.LeftInset / scale));
+        RightPaddingColumn.Width = new GridLength(Math.Max(0, titleBar.RightInset / scale));
+    }
+
+    private void RestorePlacement(WindowPlacement? placement)
+    {
+        if (placement is null)
+        {
+            AppWindow.Resize(new SizeInt32(DefaultWidth, DefaultHeight));
+            _normalBounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, DefaultWidth, DefaultHeight);
+            return;
+        }
+
+        var rect = new RectInt32(placement.X, placement.Y, placement.Width, placement.Height);
+        RectInt32 work = DisplayArea.GetFromRect(rect, DisplayAreaFallback.Nearest).WorkArea;
+        const int margin = 100;
+        bool visible = rect.X + rect.Width > work.X + margin
+            && rect.X < work.X + work.Width - margin
+            && rect.Y >= work.Y - 8
+            && rect.Y < work.Y + work.Height - margin;
+        if (!visible)
+        {
+            rect = new RectInt32(
+                work.X + 48,
+                work.Y + 48,
+                Math.Clamp(rect.Width, 640, Math.Max(640, work.Width - 96)),
+                Math.Clamp(rect.Height, 420, Math.Max(420, work.Height - 96)));
+        }
+
+        _normalBounds = rect;
+        AppWindow.MoveAndResize(rect);
+        if (placement.IsMaximized && AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.Maximize();
+        }
+    }
+
+    private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (!args.DidPositionChange && !args.DidSizeChange && !args.DidPresenterChange)
+        {
+            return;
+        }
+
+        if (args.DidSizeChange)
+        {
+            UpdateTitleBarInsets();
+        }
+
+        RememberPlacement();
+    }
+
+    private WindowPlacement? CapturePlacement()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter || presenter.State == OverlappedPresenterState.Minimized)
+        {
+            return null;
+        }
+
+        if (presenter.State == OverlappedPresenterState.Restored)
+        {
+            _normalBounds = new RectInt32(AppWindow.Position.X, AppWindow.Position.Y, AppWindow.Size.Width, AppWindow.Size.Height);
+        }
+
+        return new WindowPlacement
+        {
+            X = _normalBounds.X,
+            Y = _normalBounds.Y,
+            Width = _normalBounds.Width,
+            Height = _normalBounds.Height,
+            IsMaximized = presenter.State == OverlappedPresenterState.Maximized,
+        };
+    }
+
+    private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_closeApproved)
+        {
+            return;
+        }
+
+        // Task 13 hooks "minimize to tray" here. For now: flush state, then really close.
+        args.Cancel = true;
+        try
+        {
+            RememberPlacement();
+            await ViewModel.ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Shutdown failed");
+        }
+
+        _closeApproved = true;
+        Close();
+    }
+
+    // ----- tree selection -----------------------------------------------------------------------
+
+    private void Tree_SelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    {
+        TreeNodeViewModel? node = args.AddedItems.OfType<TreeNodeViewModel>().FirstOrDefault()
+            ?? (args.RemovedItems.Count > 0 ? null : sender.SelectedItem as TreeNodeViewModel);
+        _logger.LogDebug("Tree selection changed: +{Added} -{Removed} → {Node}", args.AddedItems.Count, args.RemovedItems.Count, node);
+        if (node is null && _pendingSelection is not null)
+        {
+            return; // the TreeView dropped the selection while we are still trying to select a node programmatically
+        }
+
+        ViewModel.SelectedNode = node;
+    }
+
+    private void Tree_ItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItem is not TreeNodeViewModel node)
+        {
+            return;
+        }
+
+        // Clicking selects the row; make sure the view model agrees even when SelectionChanged stays quiet.
+        ViewModel.SelectedNode = node;
+        if (node.Kind != TreeNodeKind.Project)
+        {
+            ViewModel.OpenCommand.Execute(node);
+        }
+    }
+
+    private void OnSelectionRequested(object? sender, TreeNodeViewModel node)
+    {
+        _pendingSelection = node;
+        TrySelect(node, attempts: 20);
+    }
+
+    /// <summary>
+    /// Selects <paramref name="node"/> in the TreeView. A data-bound TreeView ignores
+    /// <see cref="TreeView.SelectedItem"/> for nodes whose container is not realized yet (freshly
+    /// expanded ancestors, newly added children), so retry on later dispatcher passes.
+    /// </summary>
+    private void TrySelect(TreeNodeViewModel node, int attempts)
+    {
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!ReferenceEquals(_pendingSelection, node))
+            {
+                return; // superseded by a newer request
+            }
+
+            if (!ReferenceEquals(ViewModel.SelectedNode, node))
+            {
+                _pendingSelection = null; // the view model moved on (node removed, selection cleared)
+                return;
+            }
+
+            if (!ReferenceEquals(Tree.SelectedItem, node))
+            {
+                Tree.UpdateLayout();
+                Tree.SelectedItem = node;
+            }
+
+            if (ReferenceEquals(Tree.SelectedItem, node) || attempts <= 1)
+            {
+                _pendingSelection = null;
+                return;
+            }
+
+            TrySelect(node, attempts - 1);
+        });
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.SelectedNode) && ViewModel.SelectedNode is null && Tree.SelectedItem is not null)
+        {
+            Tree.SelectedItem = null;
+        }
+    }
+
+    // ----- inline rename ------------------------------------------------------------------------
+
+    private void RenameBox_Loaded(object sender, RoutedEventArgs e)
+    {
+        var box = (TextBox)sender;
+        if (box.Tag is long)
+        {
+            return;
+        }
+
+        box.Tag = box.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (d, _) =>
+        {
+            if (d is TextBox t && t.Visibility == Visibility.Visible)
+            {
+                FocusRenameBox(t);
+            }
+        });
+
+        if (box.Visibility == Visibility.Visible)
+        {
+            FocusRenameBox(box);
+        }
+    }
+
+    private void RenameBox_Unloaded(object sender, RoutedEventArgs e)
+    {
+        var box = (TextBox)sender;
+        if (box.Tag is long token)
+        {
+            box.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, token);
+            box.Tag = null;
+        }
+    }
+
+    private void FocusRenameBox(TextBox box) => DispatcherQueue.TryEnqueue(() =>
+    {
+        if (box.Visibility == Visibility.Visible)
+        {
+            box.Focus(FocusState.Programmatic);
+            box.SelectAll();
+        }
+    });
+
+    private async void RenameBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var box = (TextBox)sender;
+        if (box.DataContext is not TreeNodeViewModel node)
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case VirtualKey.Enter:
+                e.Handled = true;
+                await node.CommitEditAsync();
+                Tree.Focus(FocusState.Programmatic);
+                break;
+            case VirtualKey.Escape:
+                e.Handled = true;
+                node.CancelEdit();
+                Tree.Focus(FocusState.Programmatic);
+                break;
+        }
+    }
+
+    private async void RenameBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (((TextBox)sender).DataContext is TreeNodeViewModel node)
+        {
+            await node.CommitEditAsync();
+        }
+    }
+
+    // ----- context menu: Move to ▸ --------------------------------------------------------------
+
+    private void ItemMenu_Opening(object? sender, object e)
+    {
+        if (sender is not MenuFlyout flyout || flyout.Target?.DataContext is not ItemNodeVm item)
+        {
+            return;
+        }
+
+        MenuFlyoutSubItem? moveTo = flyout.Items.OfType<MenuFlyoutSubItem>().FirstOrDefault(s => Equals(s.Tag, "move"));
+        if (moveTo is null)
+        {
+            return;
+        }
+
+        moveTo.Items.Clear();
+        foreach (ListNodeVm list in ViewModel.AllLists.Where(l => !ReferenceEquals(l, item.List)))
+        {
+            moveTo.Items.Add(new MenuFlyoutItem
+            {
+                Text = $"{list.Project.Name} / {list.Name}",
+                Icon = new FontIcon { Glyph = list.Glyph },
+                Command = ViewModel.MoveItemCommand,
+                CommandParameter = new MoveItemRequest(item, list),
+            });
+        }
+
+        if (moveTo.Items.Count == 0)
+        {
+            moveTo.Items.Add(new MenuFlyoutItem { Text = "No other lists", IsEnabled = false });
+        }
+    }
+
+    // ----- keyboard -----------------------------------------------------------------------------
+
+    private void NewItemAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ViewModel.NewItemCommand.Execute(null);
+    }
+
+    private void NewProjectAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ViewModel.NewProjectCommand.Execute(null);
+    }
+
+    private void RefreshAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ViewModel.RefreshCommand.Execute(null);
+    }
+
+    private void SettingsAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ViewModel.OpenSettingsCommand.Execute(null);
+    }
+
+    private void RenameAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (IsEditingText())
+        {
+            return;
+        }
+
+        args.Handled = true;
+        ViewModel.RenameCommand.Execute(null);
+    }
+
+    private void DeleteAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (IsEditingText())
+        {
+            return;
+        }
+
+        args.Handled = true;
+        ViewModel.DeleteCommand.Execute(null);
+    }
+
+    private bool IsEditingText() => FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox;
+
+    private void InfoBar_Closed(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (sender.DataContext is InfoMessage message)
+        {
+            ViewModel.DismissMessage(message);
+        }
+    }
+}
+
+file static class KeyboardAcceleratorExtensions
+{
+    public static KeyboardAccelerator With(this KeyboardAccelerator accelerator, TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler)
+    {
+        accelerator.Invoked += handler;
+        return accelerator;
     }
 }
