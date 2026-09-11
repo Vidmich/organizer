@@ -1,0 +1,63 @@
+using Organizer.Core.Model;
+
+namespace Organizer.Core.Storage;
+
+/// <summary>
+/// Persistence for projects, lists and items. The store keeps the object graph it is handed
+/// consistent with disk: create/delete/move operations add to and remove from the parent's
+/// collection and fix up <see cref="Project.Path"/>, <see cref="ItemList.Path"/>,
+/// <see cref="Item.FilePath"/> and <see cref="Item.List"/>. It does not own the root collection
+/// and raises no events; that is <see cref="IOrganizerRepository"/>'s job.
+/// </summary>
+public interface IOrganizerStore
+{
+    /// <summary>Absolute path of the data folder.</summary>
+    string RootPath { get; }
+
+    /// <summary>Paths written by this store, for the file watcher to ignore.</summary>
+    SelfWriteTracker SelfWrites { get; }
+
+    /// <summary>
+    /// Reads the whole tree. Creates the root folder and the default project when missing.
+    /// Projects come back default-first, then by name; lists by order then name; items by order then id.
+    /// </summary>
+    Task<IReadOnlyList<Project>> LoadAllAsync(CancellationToken ct = default);
+
+    /// <summary>Reads one project folder (with lists and items). Null if the folder does not exist.</summary>
+    Task<Project?> LoadProjectAsync(string projectPath, CancellationToken ct = default);
+
+    /// <summary>Reads one list folder (with items) and attaches it to <paramref name="project"/>. Null if the folder does not exist.</summary>
+    Task<ItemList?> LoadListAsync(Project project, string listPath, CancellationToken ct = default);
+
+    /// <summary>Reads one item file for <paramref name="list"/> without adding it to the list. Null if missing or unreadable.</summary>
+    Task<Item?> LoadItemAsync(ItemList list, string filePath, CancellationToken ct = default);
+
+    Task<Project> CreateProjectAsync(string name, CancellationToken ct = default);
+
+    Task RenameProjectAsync(Project project, string newName, CancellationToken ct = default);
+
+    Task DeleteProjectAsync(Project project, CancellationToken ct = default);
+
+    Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default);
+
+    Task RenameListAsync(ItemList list, string newName, CancellationToken ct = default);
+
+    Task DeleteListAsync(ItemList list, CancellationToken ct = default);
+
+    /// <summary>
+    /// Persists a new item built from <paramref name="template"/> (converted to the list's type if
+    /// needed). Assigns the next id, appends it to the end of the list, stamps created/updated.
+    /// </summary>
+    Task<Item> CreateItemAsync(ItemList list, Item template, CancellationToken ct = default);
+
+    /// <summary>Writes an existing item; renames the file when the title's slug changed; stamps updated.</summary>
+    Task SaveItemAsync(Item item, CancellationToken ct = default);
+
+    Task DeleteItemAsync(Item item, CancellationToken ct = default);
+
+    /// <summary>Moves an item to another list under a new id, converting its type when the lists differ. Returns the new item.</summary>
+    Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default);
+
+    /// <summary>Applies a new manual order. Only items whose order actually changed are rewritten.</summary>
+    Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+}

@@ -1,7 +1,7 @@
 ---
 id: 3
 title: File system storage layer
-status: todo
+status: done
 depends: [2]
 ---
 

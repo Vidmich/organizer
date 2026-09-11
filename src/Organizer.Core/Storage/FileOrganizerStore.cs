@@ -1,0 +1,696 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Organizer.Core.Markdown;
+using Organizer.Core.Model;
+
+namespace Organizer.Core.Storage;
+
+/// <summary>
+/// <see cref="IOrganizerStore"/> over the folder layout from task 02:
+/// <c>&lt;root&gt;/&lt;project&gt;/&lt;list&gt;/NNNN-slug.md</c> with <c>_project.md</c> / <c>_list.md</c> metadata.
+/// <para>
+/// All file writes are atomic (temp file + move) and recorded in <see cref="SelfWrites"/>.
+/// Id allocation is serialized per list. Deletes go through <see cref="IFileDeleter"/>
+/// (Recycle Bin by default).
+/// </para>
+/// </summary>
+public sealed class FileOrganizerStore : IOrganizerStore
+{
+    private readonly ItemMapper _mapper;
+    private readonly IFileDeleter _deleter;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _listLocks = new(PathGuard.PathComparer);
+
+    public FileOrganizerStore(
+        string rootPath,
+        ItemMapper? mapper = null,
+        SelfWriteTracker? selfWrites = null,
+        IFileDeleter? deleter = null,
+        TimeProvider? timeProvider = null,
+        ILogger<FileOrganizerStore>? logger = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rootPath);
+
+        RootPath = PathGuard.Normalize(rootPath);
+        _mapper = mapper ?? ItemMapper.Default;
+        SelfWrites = selfWrites ?? new SelfWriteTracker(timeProvider);
+        _deleter = deleter ?? RecycleBinFileDeleter.Instance;
+        _time = timeProvider ?? TimeProvider.System;
+        _logger = logger ?? NullLogger<FileOrganizerStore>.Instance;
+    }
+
+    public string RootPath { get; }
+
+    public SelfWriteTracker SelfWrites { get; }
+
+    // ---------------------------------------------------------------- loading
+
+    public async Task<IReadOnlyList<Project>> LoadAllAsync(CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(RootPath);
+        await EnsureDefaultProjectAsync(ct).ConfigureAwait(false);
+
+        var projects = new List<Project>();
+        foreach (string dir in Directory.EnumerateDirectories(RootPath))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsIgnoredFolder(dir))
+            {
+                continue;
+            }
+
+            var project = await LoadProjectAsync(dir, ct).ConfigureAwait(false);
+            if (project is not null)
+            {
+                projects.Add(project);
+            }
+        }
+
+        projects.Sort(CompareProjects);
+        return projects;
+    }
+
+    public async Task<Project?> LoadProjectAsync(string projectPath, CancellationToken ct = default)
+    {
+        projectPath = PathGuard.EnsureUnder(RootPath, PathGuard.Normalize(projectPath));
+        if (!Directory.Exists(projectPath))
+        {
+            return null;
+        }
+
+        string name = Path.GetFileName(projectPath);
+        var project = new Project(name, projectPath);
+
+        string metaPath = Path.Combine(projectPath, Project.MetadataFileName);
+        var meta = await ReadProjectMetadataAsync(metaPath, ct).ConfigureAwait(false);
+        if (meta is not null)
+        {
+            project.IsDefault = meta.IsDefault;
+            project.Description = meta.Description;
+            project.Created = meta.Created;
+        }
+
+        project.IsDefault |= name.Equals(Project.DefaultName, PathGuard.PathComparison);
+
+        foreach (string dir in Directory.EnumerateDirectories(projectPath))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsIgnoredFolder(dir))
+            {
+                continue;
+            }
+
+            await LoadListAsync(project, dir, ct).ConfigureAwait(false);
+        }
+
+        SortLists(project);
+        return project;
+    }
+
+    public async Task<ItemList?> LoadListAsync(Project project, string listPath, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        listPath = PathGuard.EnsureUnder(project.Path, PathGuard.Normalize(listPath));
+        if (!Directory.Exists(listPath))
+        {
+            return null;
+        }
+
+        string name = Path.GetFileName(listPath);
+        var meta = await ReadListMetadataAsync(listPath, ct).ConfigureAwait(false);
+        var list = new ItemList(project, name, meta.Type, listPath)
+        {
+            NextId = meta.NextId,
+            Order = meta.Order,
+            Created = meta.Created,
+        };
+
+        foreach (string file in Directory.EnumerateFiles(listPath, "*.md"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!SlugHelper.TryParseItemFileName(file, out _, out _))
+            {
+                continue;
+            }
+
+            var item = await LoadItemAsync(list, file, ct).ConfigureAwait(false);
+            if (item is not null)
+            {
+                list.Items.Add(item);
+            }
+        }
+
+        // nextId in _list.md can lag behind files copied in from elsewhere; never hand out a used id.
+        list.NextId = Math.Max(list.NextId, MaxItemId(list) + 1);
+        SortItems(list);
+
+        var existing = project.Lists.FirstOrDefault(l => l.Path.Equals(listPath, PathGuard.PathComparison));
+        if (existing is not null)
+        {
+            project.Lists.Remove(existing);
+        }
+
+        project.Lists.Add(list);
+        return list;
+    }
+
+    public async Task<Item?> LoadItemAsync(ItemList list, string filePath, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        filePath = PathGuard.EnsureUnder(list.Path, PathGuard.Normalize(filePath));
+        if (!File.Exists(filePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            string text = await File.ReadAllTextAsync(filePath, ct).ConfigureAwait(false);
+            var item = _mapper.ToItem(FrontMatterSerializer.Parse(text), list.Type, filePath);
+            item.List = list;
+            return item;
+        }
+        catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Skipping unreadable item file {File}", filePath);
+            return null;
+        }
+    }
+
+    // ---------------------------------------------------------------- projects
+
+    public async Task<Project> CreateProjectAsync(string name, CancellationToken ct = default)
+    {
+        string folder = ToFolderName(name);
+        string path = PathGuard.Combine(RootPath, folder);
+        if (Directory.Exists(path))
+        {
+            throw new InvalidOperationException($"A project named '{folder}' already exists.");
+        }
+
+        var project = new Project(folder, path)
+        {
+            Created = Now(),
+            IsDefault = folder.Equals(Project.DefaultName, PathGuard.PathComparison),
+        };
+
+        SelfWrites.Mark(path);
+        Directory.CreateDirectory(path);
+        await WriteProjectMetadataAsync(project, new ProjectMetadata { IsDefault = project.IsDefault, Created = project.Created }, ct)
+            .ConfigureAwait(false);
+        return project;
+    }
+
+    public Task RenameProjectAsync(Project project, string newName, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (project.IsDefault)
+        {
+            throw new InvalidOperationException($"The '{Project.DefaultName}' project cannot be renamed.");
+        }
+
+        string folder = ToFolderName(newName);
+        if (folder.Equals(project.Name, StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
+        string newPath = PathGuard.Combine(RootPath, folder);
+        bool caseOnly = folder.Equals(project.Name, PathGuard.PathComparison);
+        if (!caseOnly && Directory.Exists(newPath))
+        {
+            throw new InvalidOperationException($"A project named '{folder}' already exists.");
+        }
+
+        MoveDirectory(project.Path, newPath);
+        project.Name = folder;
+        Rebase(project, newPath);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteProjectAsync(Project project, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (project.IsDefault)
+        {
+            throw new InvalidOperationException($"The '{Project.DefaultName}' project cannot be deleted.");
+        }
+
+        PathGuard.EnsureUnder(RootPath, project.Path);
+        SelfWrites.Mark(project.Path);
+        if (Directory.Exists(project.Path))
+        {
+            _deleter.DeleteDirectory(project.Path);
+        }
+
+        foreach (var list in project.Lists)
+        {
+            _listLocks.TryRemove(list.Path, out _);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    // ---------------------------------------------------------------- lists
+
+    public async Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        string folder = ToFolderName(name);
+        string path = PathGuard.Combine(project.Path, folder);
+        if (Directory.Exists(path) || project.Lists.Any(l => l.Name.Equals(folder, PathGuard.PathComparison)))
+        {
+            throw new InvalidOperationException($"A list named '{folder}' already exists in project '{project.Name}'.");
+        }
+
+        var list = new ItemList(project, folder, type, path)
+        {
+            Created = Now(),
+            Order = project.Lists.Count == 0 ? 0 : project.Lists.Max(l => l.Order) + 1,
+        };
+
+        SelfWrites.Mark(path);
+        Directory.CreateDirectory(path);
+        await WriteListMetadataAsync(list, MetadataFor(list), ct).ConfigureAwait(false);
+        project.Lists.Add(list);
+        return list;
+    }
+
+    public Task RenameListAsync(ItemList list, string newName, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        string folder = ToFolderName(newName);
+        if (folder.Equals(list.Name, StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
+        string newPath = PathGuard.Combine(list.Project.Path, folder);
+        bool caseOnly = folder.Equals(list.Name, PathGuard.PathComparison);
+        if (!caseOnly && (Directory.Exists(newPath) || list.Project.Lists.Any(l => l.Name.Equals(folder, PathGuard.PathComparison))))
+        {
+            throw new InvalidOperationException($"A list named '{folder}' already exists in project '{list.Project.Name}'.");
+        }
+
+        MoveDirectory(list.Path, newPath);
+        _listLocks.TryRemove(list.Path, out _);
+        list.Name = folder;
+        Rebase(list, newPath);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteListAsync(ItemList list, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        PathGuard.EnsureUnder(RootPath, list.Path);
+        SelfWrites.Mark(list.Path);
+        if (Directory.Exists(list.Path))
+        {
+            _deleter.DeleteDirectory(list.Path);
+        }
+
+        _listLocks.TryRemove(list.Path, out _);
+        list.Project.Lists.Remove(list);
+        foreach (var item in list.Items)
+        {
+            item.List = null;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    // ---------------------------------------------------------------- items
+
+    public async Task<Item> CreateItemAsync(ItemList list, Item template, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(template);
+
+        var item = template.ListType == list.Type && template.List is null && template.FilePath.Length == 0
+            ? template
+            : ItemConverter.Convert(template, list.Type);
+
+        DateTimeOffset now = Now();
+        item.Created = now;
+        item.Updated = now;
+        await AddItemAsync(list, item, ct).ConfigureAwait(false);
+        return item;
+    }
+
+    public async Task SaveItemAsync(Item item, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var list = item.List ?? throw new InvalidOperationException("Item is not attached to a list.");
+        if (item.FilePath.Length == 0)
+        {
+            throw new InvalidOperationException("Item has not been created yet; use CreateItemAsync.");
+        }
+
+        item.Updated = Now();
+        await WriteItemAsync(item, list, ct).ConfigureAwait(false);
+    }
+
+    public Task DeleteItemAsync(Item item, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.FilePath.Length > 0)
+        {
+            PathGuard.EnsureUnder(RootPath, item.FilePath);
+            SelfWrites.Mark(item.FilePath);
+            if (File.Exists(item.FilePath))
+            {
+                _deleter.DeleteFile(item.FilePath);
+            }
+        }
+
+        Detach(item);
+        return Task.CompletedTask;
+    }
+
+    public async Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(target);
+        if (ReferenceEquals(item.List, target))
+        {
+            return item;
+        }
+
+        var moved = ItemConverter.Convert(item, target.Type);
+        moved.Updated = Now();
+        await AddItemAsync(target, moved, ct).ConfigureAwait(false);
+
+        // The content now lives in the target list, so the old file is removed permanently
+        // rather than cluttering the Recycle Bin.
+        if (item.FilePath.Length > 0 && File.Exists(item.FilePath))
+        {
+            SelfWrites.Mark(item.FilePath);
+            File.Delete(item.FilePath);
+        }
+
+        Detach(item);
+        return moved;
+    }
+
+    public async Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(newOrder);
+
+        var ordered = new List<Item>(list.Items.Count);
+        foreach (var item in newOrder)
+        {
+            if (!ReferenceEquals(item.List, list))
+            {
+                throw new ArgumentException($"Item #{item.Id} does not belong to list '{list}'.", nameof(newOrder));
+            }
+
+            if (!ordered.Contains(item))
+            {
+                ordered.Add(item);
+            }
+        }
+
+        // Items omitted from the new order keep their relative position after the given ones.
+        foreach (var item in list.Items)
+        {
+            if (!ordered.Contains(item))
+            {
+                ordered.Add(item);
+            }
+        }
+
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var item = ordered[i];
+            if (item.Order == i)
+            {
+                continue;
+            }
+
+            // A pure reorder is not a content edit, so `updated` is left alone.
+            item.Order = i;
+            await WriteItemAsync(item, list, ct).ConfigureAwait(false);
+        }
+
+        list.Items.Clear();
+        foreach (var item in ordered)
+        {
+            list.Items.Add(item);
+        }
+    }
+
+    // ---------------------------------------------------------------- item helpers
+
+    /// <summary>Allocates an id under the list lock, writes the file, bumps <c>nextId</c>, appends to the list.</summary>
+    private async Task AddItemAsync(ItemList list, Item item, CancellationToken ct)
+    {
+        var gate = _listLocks.GetOrAdd(list.Path, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(list.Path);
+            var meta = await ReadListMetadataAsync(list.Path, ct).ConfigureAwait(false);
+
+            int id = Math.Max(Math.Max(meta.NextId, list.NextId), Math.Max(MaxItemId(list), MaxItemIdOnDisk(list.Path)) + 1);
+            item.Id = id;
+            item.Order = list.Items.Count == 0 ? 0 : list.Items.Max(i => i.Order) + 1;
+            item.List = list;
+            item.FilePath = "";
+
+            await WriteItemAsync(item, list, ct).ConfigureAwait(false);
+
+            meta.NextId = id + 1;
+            meta.Type = list.Type;
+            await WriteListMetadataAsync(list, meta, ct).ConfigureAwait(false);
+            list.NextId = id + 1;
+            list.Items.Add(item);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Writes the item to its canonical path, renaming the existing file first if the slug changed.</summary>
+    private async Task WriteItemAsync(Item item, ItemList list, CancellationToken ct)
+    {
+        string target = PathGuard.Combine(list.Path, item.FileName);
+        string old = item.FilePath;
+
+        if (old.Length > 0 && !old.Equals(target, StringComparison.Ordinal))
+        {
+            if (File.Exists(target) && !old.Equals(target, PathGuard.PathComparison))
+            {
+                throw new IOException($"Cannot rename '{old}' to '{target}': the target file already exists.");
+            }
+
+            if (File.Exists(old))
+            {
+                SelfWrites.Mark(old);
+                SelfWrites.Mark(target);
+                File.Move(old, target, overwrite: true);
+            }
+        }
+
+        string text = FrontMatterSerializer.Write(_mapper.ToDocument(item));
+        await WriteTextAsync(target, text, ct).ConfigureAwait(false);
+        item.FilePath = target;
+    }
+
+    private static void Detach(Item item)
+    {
+        item.List?.Items.Remove(item);
+        item.List = null;
+        item.FilePath = "";
+    }
+
+    private static int MaxItemId(ItemList list) => list.Items.Count == 0 ? 0 : list.Items.Max(i => i.Id);
+
+    private static int MaxItemIdOnDisk(string listPath)
+    {
+        int max = 0;
+        if (!Directory.Exists(listPath))
+        {
+            return max;
+        }
+
+        foreach (string file in Directory.EnumerateFiles(listPath, "*.md"))
+        {
+            if (SlugHelper.TryParseItemFileName(file, out int id, out _) && id > max)
+            {
+                max = id;
+            }
+        }
+
+        return max;
+    }
+
+    // ---------------------------------------------------------------- metadata files
+
+    private async Task EnsureDefaultProjectAsync(CancellationToken ct)
+    {
+        string path = Path.Combine(RootPath, Project.DefaultName);
+        string metaPath = Path.Combine(path, Project.MetadataFileName);
+        if (Directory.Exists(path) && File.Exists(metaPath))
+        {
+            return;
+        }
+
+        SelfWrites.Mark(path);
+        Directory.CreateDirectory(path);
+        var project = new Project(Project.DefaultName, path) { IsDefault = true, Created = Now() };
+        await WriteProjectMetadataAsync(project, new ProjectMetadata { IsDefault = true, Created = project.Created }, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<ProjectMetadata?> ReadProjectMetadataAsync(string metaPath, CancellationToken ct)
+    {
+        if (!File.Exists(metaPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
+            return _mapper.ToProjectMetadata(FrontMatterSerializer.Parse(text), Path.GetDirectoryName(metaPath));
+        }
+        catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+        {
+            _logger.LogError(ex, "Ignoring unreadable {File}", metaPath);
+            return null;
+        }
+    }
+
+    private Task WriteProjectMetadataAsync(Project project, ProjectMetadata meta, CancellationToken ct)
+    {
+        string path = Path.Combine(project.Path, Project.MetadataFileName);
+        return WriteTextAsync(path, FrontMatterSerializer.Write(_mapper.ToDocument(meta)), ct);
+    }
+
+    /// <summary>Reads <c>_list.md</c>; when it is missing, infers type from the folder name and nextId from the files.</summary>
+    private async Task<ListMetadata> ReadListMetadataAsync(string listPath, CancellationToken ct)
+    {
+        string metaPath = Path.Combine(listPath, ItemList.MetadataFileName);
+        string folderName = Path.GetFileName(listPath);
+        if (File.Exists(metaPath))
+        {
+            try
+            {
+                string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
+                return _mapper.ToListMetadata(FrontMatterSerializer.Parse(text), folderName);
+            }
+            catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(ex, "Ignoring unreadable {File}; inferring list metadata", metaPath);
+            }
+        }
+
+        return new ListMetadata
+        {
+            Type = ItemMapper.InferListType(folderName),
+            NextId = MaxItemIdOnDisk(listPath) + 1,
+        };
+    }
+
+    private Task WriteListMetadataAsync(ItemList list, ListMetadata meta, CancellationToken ct)
+    {
+        string path = Path.Combine(list.Path, ItemList.MetadataFileName);
+        return WriteTextAsync(path, FrontMatterSerializer.Write(_mapper.ToDocument(meta)), ct);
+    }
+
+    private static ListMetadata MetadataFor(ItemList list) => new()
+    {
+        Type = list.Type,
+        NextId = list.NextId,
+        Order = list.Order,
+        Created = list.Created,
+    };
+
+    // ---------------------------------------------------------------- file system helpers
+
+    private async Task WriteTextAsync(string path, string text, CancellationToken ct)
+    {
+        PathGuard.EnsureUnder(RootPath, path);
+        SelfWrites.Mark(path);
+        await AtomicFile.WriteAllTextAsync(path, text, ct).ConfigureAwait(false);
+        SelfWrites.Mark(path);
+    }
+
+    private void MoveDirectory(string from, string to)
+    {
+        PathGuard.EnsureUnder(RootPath, from);
+        PathGuard.EnsureUnder(RootPath, to);
+        SelfWrites.Mark(from);
+        SelfWrites.Mark(to);
+        Directory.Move(from, to);
+    }
+
+    private static void Rebase(Project project, string newPath)
+    {
+        project.Path = newPath;
+        foreach (var list in project.Lists)
+        {
+            Rebase(list, Path.Combine(newPath, Path.GetFileName(list.Path)));
+        }
+    }
+
+    private static void Rebase(ItemList list, string newPath)
+    {
+        list.Path = newPath;
+        foreach (var item in list.Items)
+        {
+            if (item.FilePath.Length > 0)
+            {
+                item.FilePath = Path.Combine(newPath, Path.GetFileName(item.FilePath));
+            }
+        }
+    }
+
+    private static string ToFolderName(string name) => SlugHelper.ToFolderName(PathGuard.ValidateName(name));
+
+    private static bool IsIgnoredFolder(string path) => Path.GetFileName(path).StartsWith('.');
+
+    /// <summary>Current local time truncated to whole seconds, which is the precision the file format stores.</summary>
+    private DateTimeOffset Now()
+    {
+        DateTimeOffset now = _time.GetLocalNow();
+        return new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, now.Offset);
+    }
+
+    private static int CompareProjects(Project a, Project b)
+    {
+        if (a.IsDefault != b.IsDefault)
+        {
+            return a.IsDefault ? -1 : 1;
+        }
+
+        return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    private static void SortLists(Project project)
+    {
+        var sorted = project.Lists
+            .OrderBy(l => l.Order)
+            .ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        project.Lists.Clear();
+        foreach (var l in sorted)
+        {
+            project.Lists.Add(l);
+        }
+    }
+
+    private static void SortItems(ItemList list)
+    {
+        var sorted = list.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList();
+        list.Items.Clear();
+        foreach (var i in sorted)
+        {
+            list.Items.Add(i);
+        }
+    }
+}

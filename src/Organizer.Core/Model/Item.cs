@@ -29,6 +29,9 @@ public abstract class Item
     /// <summary>Absolute path of the backing file; empty until persisted.</summary>
     public string FilePath { get; set; } = "";
 
+    /// <summary>The list this item belongs to; null while detached (not yet created, or deleted).</summary>
+    public ItemList? List { get; set; }
+
     /// <summary>Line ending style of the backing file, preserved on save. <c>\n</c> for new items.</summary>
     public string LineEnding { get; set; } = "\n";
 
