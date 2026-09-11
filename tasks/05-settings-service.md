@@ -1,7 +1,7 @@
 ---
 id: 5
 title: Settings service
-status: todo
+status: done
 depends: [1]
 ---
 
@@ -44,3 +44,20 @@ Settings UI (task 09).
 
 ## Depends on
 01.
+
+## Implementation notes
+Done in `Organizer.Core/Settings/`: `AppSettings` (+ `AppTheme`, `WindowPlacement` record),
+`ISettingsService`/`SettingsService`, `SettingsChangedEventArgs`, `SettingsValidator`
+(+ `SettingsError`, `SettingsValidationException`), source-generated JSON context. Hooks for later tasks:
+- `SettingsService(filePath?, logger?)`; default file `SettingsService.DefaultFilePath`. Register as singleton (06).
+- `Current` is one stable instance (bind to it, 09); `LoadAsync` updates it in place. `SaveAsync` validates,
+  creates the data folder, normalizes `DataPath`, writes atomically, then raises `Changed`.
+  `UpdateAsync(s => ...)` = edit + save in one call (window placement, tray toggles, `LastSelectedPath`).
+- `Changed.Properties` uses `nameof(AppSettings.X)`; `e.Contains(nameof(AppSettings.Theme))` for the
+  theme service (06), `McpEnabled`/`McpPort` for the MCP host (10), `DataPath` for store/watcher swap (04/06).
+- Invalid values → `SettingsValidationException.Errors` (property + message) without writing; the page (09) can
+  pre-check with `SettingsValidator.ValidatePort` / `TryNormalizeDataPath` / `Validate(settings, ensureDataFolder: false)`.
+- `LoadAsync` never throws for bad content: corrupt/unreadable JSON → defaults + `settings.json.bak`; a single bad
+  value (unknown theme, port out of range, relative path, zero-size window) → that value's default, warning logged.
+  Load does not create the data folder — the store/watcher do that when they start (06 startup sequence).
+- `%VAR%` in `dataPath` is expanded on load, so a hand-edited `"%USERPROFILE%\Documents\Organizer"` works.

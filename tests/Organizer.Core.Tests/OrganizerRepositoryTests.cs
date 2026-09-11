@@ -58,7 +58,7 @@ public sealed class OrganizerRepositoryTests : IDisposable
 
         var p = await _repo.CreateProjectAsync("Beta");
         var a = await _repo.CreateProjectAsync("Alpha");
-        _repo.Projects.Should().Equal(_repo.DefaultProject, a, p);
+        _repo.Projects.Should().Equal(_repo.DefaultProject!, a, p);
         before.Should().HaveCount(1, "snapshots are immutable");
 
         await _repo.RenameProjectAsync(p, "Zeta");

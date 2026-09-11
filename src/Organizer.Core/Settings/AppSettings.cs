@@ -1,0 +1,119 @@
+using Organizer.Core.Storage;
+
+namespace Organizer.Core.Settings;
+
+/// <summary>UI theme; <see cref="System"/> follows the Windows setting.</summary>
+public enum AppTheme
+{
+    System,
+    Light,
+    Dark,
+}
+
+/// <summary>Main window size and position, restored on start. Immutable so changes are detected by value.</summary>
+public sealed record WindowPlacement
+{
+    public int X { get; init; }
+
+    public int Y { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    public bool IsMaximized { get; init; }
+}
+
+/// <summary>
+/// All persisted application settings. Mutable so the settings page can bind to it; the
+/// <see cref="ISettingsService"/> owns the single live instance and detects changes on save.
+/// </summary>
+public sealed class AppSettings
+{
+    public const int DefaultMcpPort = 8765;
+
+    /// <summary><c>%USERPROFILE%\Documents\Organizer</c>.</summary>
+    public static string DefaultDataPath
+    {
+        get
+        {
+            string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            if (string.IsNullOrEmpty(documents))
+            {
+                documents = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Documents");
+            }
+
+            return Path.Combine(documents, "Organizer");
+        }
+    }
+
+    public AppTheme Theme { get; set; } = AppTheme.System;
+
+    /// <summary>Absolute path of the data folder. Normalized by <see cref="ISettingsService.SaveAsync"/>.</summary>
+    public string DataPath { get; set; } = DefaultDataPath;
+
+    public bool McpEnabled { get; set; }
+
+    /// <summary>Loopback port of the MCP server; see <see cref="SettingsValidator.MinPort"/>/<see cref="SettingsValidator.MaxPort"/>.</summary>
+    public int McpPort { get; set; } = DefaultMcpPort;
+
+    /// <summary>Start with only the tray icon visible.</summary>
+    public bool StartMinimized { get; set; }
+
+    /// <summary>Closing the window hides it to the tray instead of exiting.</summary>
+    public bool MinimizeToTray { get; set; } = true;
+
+    /// <summary>Window placement restored on start; null until the window has been shown once.</summary>
+    public WindowPlacement? Window { get; set; }
+
+    /// <summary>Tree node to reselect on start (<c>Project/List/Id</c>), or null.</summary>
+    public string? LastSelectedPath { get; set; }
+
+    private static readonly (string Name, Func<AppSettings, AppSettings, bool> Same)[] Properties =
+    [
+        (nameof(Theme), (a, b) => a.Theme == b.Theme),
+        (nameof(DataPath), (a, b) => PathGuard.PathComparer.Equals(a.DataPath, b.DataPath)),
+        (nameof(McpEnabled), (a, b) => a.McpEnabled == b.McpEnabled),
+        (nameof(McpPort), (a, b) => a.McpPort == b.McpPort),
+        (nameof(StartMinimized), (a, b) => a.StartMinimized == b.StartMinimized),
+        (nameof(MinimizeToTray), (a, b) => a.MinimizeToTray == b.MinimizeToTray),
+        (nameof(Window), (a, b) => a.Window == b.Window),
+        (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
+    ];
+
+    /// <summary>Property names in declaration order; the same names appear in <see cref="SettingsChangedEventArgs.Properties"/>.</summary>
+    public static IReadOnlyList<string> PropertyNames { get; } = Properties.Select(p => p.Name).ToArray();
+
+    /// <summary>Shallow copy; <see cref="WindowPlacement"/> is immutable so sharing it is safe.</summary>
+    public AppSettings Clone() => (AppSettings)MemberwiseClone();
+
+    /// <summary>Overwrites every property with the values from <paramref name="source"/>.</summary>
+    public void CopyFrom(AppSettings source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Theme = source.Theme;
+        DataPath = source.DataPath;
+        McpEnabled = source.McpEnabled;
+        McpPort = source.McpPort;
+        StartMinimized = source.StartMinimized;
+        MinimizeToTray = source.MinimizeToTray;
+        Window = source.Window;
+        LastSelectedPath = source.LastSelectedPath;
+    }
+
+    /// <summary>Names of the properties whose values differ from <paramref name="other"/>. Data paths compare case-insensitively.</summary>
+    public IReadOnlyList<string> ChangedPropertiesSince(AppSettings other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        var changed = new List<string>();
+        foreach (var (name, same) in Properties)
+        {
+            if (!same(this, other))
+            {
+                changed.Add(name);
+            }
+        }
+
+        return changed;
+    }
+}
