@@ -8,6 +8,8 @@ using Microsoft.UI.Xaml.Navigation;
 using Organizer.App.Services;
 using Organizer.App.ViewModels;
 using Organizer.Core.Model;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Foundation;
 using Windows.System;
 
 namespace Organizer.App.Views;
@@ -151,6 +153,137 @@ public sealed partial class ListPage : Page, IFindTarget
         }
 
         return (current as ListViewItem)?.Content as ItemRowVm;
+    }
+
+    // ----- drag & drop --------------------------------------------------------------------------
+
+    private void RowsView_DragItemsStarting(object sender, DragItemsStartingEventArgs e)
+    {
+        // Dragging a selected row takes the whole selection along (ListView semantics); headers never drag.
+        if (DragPayload.BeginItems(e.Items.OfType<ItemRowVm>().Select(r => r.Model)) is null)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        e.Data.RequestedOperation = DataPackageOperation.Move;
+    }
+
+    private void RowsView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        DragPayload.End();
+        HideDropIndicator();
+    }
+
+    private void RowsHost_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        DropPlan? plan = Plan(e, out RowDrop? drop, out Rect bounds);
+        DragDropUi.Describe(e, plan);
+        ShowDropIndicator(plan, drop, bounds);
+    }
+
+    private void RowsHost_DragLeave(object sender, DragEventArgs e) => HideDropIndicator();
+
+    private void RowsHost_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        HideDropIndicator();
+        DragDropUi.Execute(e, Plan(e, out _, out _));
+    }
+
+    private DropPlan? Plan(DragEventArgs e, out RowDrop? drop, out Rect bounds)
+    {
+        drop = null;
+        bounds = default;
+        if (DragPayload.Current is not { IsItems: true } payload || _viewModel is null)
+        {
+            return null;
+        }
+
+        drop = HitTest(e.GetPosition(RowsHost), out bounds);
+        return _viewModel.PlanDrop(payload, drop);
+    }
+
+    /// <summary>
+    /// Turns a pointer position into a drop target: the middle of a milestone row and the whole
+    /// "Unscheduled" header are "into" targets, everything else is an insertion point before or
+    /// after the row under the pointer. <paramref name="bounds"/> is where the indicator goes.
+    /// </summary>
+    private RowDrop HitTest(Point p, out Rect bounds)
+    {
+        ListViewItem? hit = null;
+        Rect hitRect = default;
+        double lastBottom = 0;
+        if (RowsView.Visibility == Visibility.Visible && RowsView.ItemsPanelRoot is { } panel)
+        {
+            foreach (UIElement child in panel.Children)
+            {
+                if (child is not ListViewItem container || container.ActualHeight <= 0)
+                {
+                    continue;
+                }
+
+                Point origin = container.TransformToVisual(RowsHost).TransformPoint(new Point(0, 0));
+                var rect = new Rect(origin.X, origin.Y, container.ActualWidth, container.ActualHeight);
+                lastBottom = Math.Max(lastBottom, rect.Bottom);
+                if (p.Y >= rect.Top && p.Y < rect.Bottom)
+                {
+                    hit = container;
+                    hitRect = rect;
+                }
+            }
+        }
+
+        if (hit is null)
+        {
+            // Above the first or below the last realized row (or an empty list).
+            bool atEnd = p.Y >= lastBottom;
+            bounds = new Rect(12, atEnd ? lastBottom : 0, Math.Max(0, RowsHost.ActualWidth - 24), 0);
+            return new RowDrop(atEnd ? ViewModel.Rows.Count : 0);
+        }
+
+        int index = RowsView.IndexFromContainer(hit);
+        object row = hit.Content;
+        double relative = (p.Y - hitRect.Top) / hitRect.Height;
+        if (row is TaskGroupHeaderVm || (row is TaskRowVm { IsMilestone: true } && relative is > 0.25 and < 0.75))
+        {
+            bounds = hitRect;
+            return new RowDrop(index, row);
+        }
+
+        bool before = relative < 0.5;
+        bounds = new Rect(hitRect.X, before ? hitRect.Top : hitRect.Bottom, hitRect.Width, 0);
+        return new RowDrop(before ? index : index + 1);
+    }
+
+    private void ShowDropIndicator(DropPlan? plan, RowDrop? drop, Rect bounds)
+    {
+        if (plan is not { IsAllowed: true } || drop is null)
+        {
+            HideDropIndicator();
+            return;
+        }
+
+        if (drop.Into is not null)
+        {
+            DropLine.Visibility = Visibility.Collapsed;
+            DropBox.Margin = new Thickness(8, bounds.Top, 8, 0);
+            DropBox.Height = bounds.Height;
+            DropBox.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DropBox.Visibility = Visibility.Collapsed;
+            DropLine.Margin = new Thickness(12, Math.Max(0, bounds.Top - 1), 12, 0);
+            DropLine.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void HideDropIndicator()
+    {
+        DropLine.Visibility = Visibility.Collapsed;
+        DropBox.Visibility = Visibility.Collapsed;
     }
 
     // ----- context menus ------------------------------------------------------------------------

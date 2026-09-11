@@ -89,5 +89,5 @@ Hooks for later tasks:
   `ItemChanged` event (row `Refresh` + `Reconcile`).
 - 11 (done): the per-row text match is now `ItemRowVm.Matches(SearchMatcher)`, so the quick filter shares the global
   search syntax; Ctrl+F reaches the filter box through `IFindTarget` (the window owns the accelerator).
-- 12: `ListPageViewModel.Rows` is the display order; manual reorder should call `IOrganizerRepository.ReorderAsync` and
-  the `ItemsReordered` event already re-sorts the view when the "Manual order" sort is active.
+- 12 (done): drops between rows call `IOrganizerRepository.ReorderAsync` when the "Manual order" sort is active
+  (`ListPageViewModel.PlanDrop`/`DropAsync`); the `ItemsReordered` event re-sorts the view.

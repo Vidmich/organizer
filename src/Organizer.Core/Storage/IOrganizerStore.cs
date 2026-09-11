@@ -44,6 +44,12 @@ public interface IOrganizerStore
 
     Task DeleteListAsync(ItemList list, CancellationToken ct = default);
 
+    /// <summary>Moves a list folder into another project; item ids are unchanged, the list goes to the end of the target's order.</summary>
+    Task MoveListAsync(ItemList list, Project target, CancellationToken ct = default);
+
+    /// <summary>Applies a new manual order of the lists of <paramref name="project"/>. Only <c>_list.md</c> files whose order changed are rewritten.</summary>
+    Task ReorderListsAsync(Project project, IReadOnlyList<ItemList> newOrder, CancellationToken ct = default);
+
     /// <summary>
     /// Persists a new item built from <paramref name="template"/> (converted to the list's type if
     /// needed). Assigns the next id, appends it to the end of the list, stamps created/updated.
@@ -58,7 +64,7 @@ public interface IOrganizerStore
     /// <summary>Moves an item to another list under a new id, converting its type when the lists differ. Returns the new item.</summary>
     Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default);
 
-    /// <summary>Applies a new manual order. Only items whose order actually changed are rewritten.</summary>
+    /// <summary>Applies a new manual order (see <see cref="ManualOrder"/>). Only items whose order actually changed are rewritten.</summary>
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
 
     // ---------------------------------------------------------------- reloading after external changes

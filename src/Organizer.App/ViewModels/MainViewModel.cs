@@ -524,7 +524,7 @@ public sealed partial class MainViewModel : ObservableObject
         siblings.Insert(index, node);
     }
 
-    private static void Resort(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
+    private void Resort(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
     {
         int oldIndex = siblings.IndexOf(node);
         if (oldIndex < 0)
@@ -543,11 +543,11 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (newIndex != oldIndex)
         {
-            siblings.Move(oldIndex, newIndex);
+            MoveSibling(siblings, oldIndex, newIndex);
         }
     }
 
-    private static void SortAll(ObservableCollection<TreeNodeViewModel> siblings, Comparison<TreeNodeViewModel> order)
+    private void SortAll(ObservableCollection<TreeNodeViewModel> siblings, Comparison<TreeNodeViewModel> order)
     {
         var sorted = siblings.ToList();
         sorted.Sort(order);
@@ -556,9 +556,52 @@ public sealed partial class MainViewModel : ObservableObject
             int current = siblings.IndexOf(sorted[target]);
             if (current != target)
             {
-                siblings.Move(current, target);
+                MoveSibling(siblings, current, target);
             }
         }
+    }
+
+    /// <summary>
+    /// Moves a node among its siblings as remove + insert: the TreeView ignores
+    /// <see cref="ObservableCollection{T}.Move"/>, and the removal makes it drop the selection, so
+    /// a selected node (or descendant) is re-selected without navigating.
+    /// </summary>
+    private void MoveSibling(ObservableCollection<TreeNodeViewModel> siblings, int from, int to)
+    {
+        TreeNodeViewModel node = siblings[from];
+        TreeNodeViewModel? selected = SelectedNode;
+        bool concerned = selected is not null && (ReferenceEquals(selected, node) || node.IsAncestorOf(selected));
+        _suppressNavigation = true;
+        try
+        {
+            siblings.RemoveAt(from);
+            siblings.Insert(to, node);
+            if (concerned)
+            {
+                SelectNode(selected);
+            }
+        }
+        finally
+        {
+            _suppressNavigation = false;
+        }
+    }
+
+    /// <summary>True while <paramref name="node"/> hangs off <see cref="Nodes"/> (it may have been removed by a rebuild).</summary>
+    public bool IsAttached(TreeNodeViewModel node)
+    {
+        TreeNodeViewModel current = node;
+        while (current.Parent is { } parent)
+        {
+            if (!parent.Children.Contains(current))
+            {
+                return false;
+            }
+
+            current = parent;
+        }
+
+        return Nodes.Contains(current);
     }
 
     // ----- repository events --------------------------------------------------------------------
@@ -586,6 +629,7 @@ public sealed partial class MainViewModel : ObservableObject
         switch (e.Kind)
         {
             case ChangeKind.Reset:
+                ClearUndo();
                 RebuildTree();
                 if (e.IsExternal)
                 {
@@ -626,6 +670,18 @@ public sealed partial class MainViewModel : ObservableObject
 
             case ChangeKind.ListRemoved:
                 RemoveNode(FindListNode(e.List!));
+                break;
+
+            case ChangeKind.ListMoved:
+                RelocateListNode(e.List!, e.PreviousProject);
+                break;
+
+            case ChangeKind.ListsReordered:
+                if (FindProjectNode(e.Project!) is { } reorderedProject)
+                {
+                    SortAll(reorderedProject.Children, TreeOrder.Lists);
+                }
+
                 break;
 
             case ChangeKind.ItemAdded:
@@ -686,13 +742,60 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         UpdateStatus();
-        if (e.Kind is ChangeKind.ProjectRenamed or ChangeKind.ListRenamed)
+        if (e.Kind is ChangeKind.ProjectRenamed or ChangeKind.ListRenamed or ChangeKind.ListMoved)
         {
             SchedulePersistTreeState();
         }
 
         // List and item pages track the repository themselves (ListPageViewModel, ItemPageViewModel),
         // so no page is re-shown here.
+    }
+
+    /// <summary>
+    /// A list moved to another project: its node is recreated under the new project node. The
+    /// selection (list or one of its items) and the expansion follow; the page is not re-navigated
+    /// because it still shows the same model instance.
+    /// </summary>
+    private void RelocateListNode(ItemList list, Project? previousProject)
+    {
+        ListNodeVm? old = previousProject is null ? null : FindProjectNode(previousProject)?.FindList(list);
+        old ??= Nodes.OfType<ProjectNodeVm>().Select(p => p.FindList(list)).FirstOrDefault(n => n is not null);
+        if (old is not null && ReferenceEquals(old.Project.Model, list.Project))
+        {
+            return; // already under the right project (rebuilt by a Reset in between)
+        }
+
+        int? selectedId = SelectedNode is ItemNodeVm { List: { } selectedList } item && ReferenceEquals(selectedList, old) ? item.Model.Id : null;
+        bool listSelected = SelectedNode is not null && ReferenceEquals(SelectedNode, old);
+        bool expanded = old?.IsExpanded ?? false;
+
+        _suppressNavigation = true;
+        _suspendPersist = true;
+        try
+        {
+            RemoveNode(old);
+            ListNodeVm? node = EnsureListNode(list);
+            if (node is null)
+            {
+                return;
+            }
+
+            node.IsExpanded = expanded;
+            node.Project.IsExpanded = true;
+            if (listSelected)
+            {
+                SelectNode(node);
+            }
+            else if (selectedId is { } id && node.FindItem(id) is { } itemNode)
+            {
+                SelectNode(itemNode);
+            }
+        }
+        finally
+        {
+            _suppressNavigation = false;
+            _suspendPersist = false;
+        }
     }
 
     private static void RefreshSubtree(TreeNodeViewModel node)
@@ -1100,32 +1203,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
     });
 
+    /// <summary>Context menu "Move to ▸": same path as a drop on the list node (confirmations, undo).</summary>
     [RelayCommand]
-    private Task MoveItem(MoveItemRequest? request) => RunAsync("Move item", async () =>
-    {
-        if (request is null || ReferenceEquals(request.Item.List, request.Target))
-        {
-            return;
-        }
-
-        IOrganizerRepository repo = RequireRepository();
-        if (_navigation.IsCurrent(request.Item.Model) && !await _navigation.ConfirmLeaveAsync())
-        {
-            return; // the editor has unsaved changes and the user kept them
-        }
-
-        bool wasSelected = ReferenceEquals(SelectedNode, request.Item);
-        Item moved = await repo.MoveItemAsync(request.Item.Model, request.Target.Model);
-        RemoveNode(request.Item);
-        ItemNodeVm? node = EnsureItemNode(request.Target.Model, moved);
-        if (wasSelected && node is not null)
-        {
-            request.Target.IsExpanded = true;
-            SelectNode(node);
-        }
-
-        UpdateStatus();
-    });
+    private Task MoveItem(MoveItemRequest? request) =>
+        request is null || ReferenceEquals(request.Item.List, request.Target)
+            ? Task.CompletedTask
+            : DropItemsAsync([request.Item.Model], request.Target.Model);
 
     [RelayCommand]
     private Task Refresh() => RunAsync("Refresh", async () =>

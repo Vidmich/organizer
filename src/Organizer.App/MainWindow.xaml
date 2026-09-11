@@ -15,6 +15,7 @@
                 <TreeViewItem
                     IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                     ItemsSource="{x:Bind Children}"
+                    Loaded="TreeItem_Loaded"
                     ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
                     <TreeViewItem.ContextFlyout>
                         <MenuFlyout>
@@ -108,6 +109,7 @@
                 <TreeViewItem
                     IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
                     ItemsSource="{x:Bind Children}"
+                    Loaded="TreeItem_Loaded"
                     ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
                     <TreeViewItem.ContextFlyout>
                         <MenuFlyout>
@@ -175,7 +177,7 @@
             </DataTemplate>
 
             <DataTemplate x:Key="ItemTemplate" x:DataType="vm:ItemNodeVm">
-                <TreeViewItem ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                <TreeViewItem Loaded="TreeItem_Loaded" ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
                     <TreeViewItem.ContextFlyout>
                         <MenuFlyout Opening="ItemMenu_Opening">
                             <MenuFlyoutItem
@@ -288,6 +290,10 @@
             <KeyboardAccelerator
                 Key="F"
                 Invoked="FindAccelerator_Invoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="Z"
+                Invoked="UndoAccelerator_Invoked"
                 Modifiers="Control" />
             <!--  Ctrl+, is added in code: VirtualKey has no member for the comma key.  -->
         </Grid.KeyboardAccelerators>
@@ -425,8 +431,11 @@
                 <TreeView
                     x:Name="Tree"
                     Grid.Row="1"
-                    CanDragItems="False"
+                    AllowDrop="True"
+                    CanDragItems="True"
                     CanReorderItems="False"
+                    DragItemsCompleted="Tree_DragItemsCompleted"
+                    DragItemsStarting="Tree_DragItemsStarting"
                     ItemInvoked="Tree_ItemInvoked"
                     ItemTemplateSelector="{StaticResource NodeTemplateSelector}"
                     ItemsSource="{x:Bind ViewModel.Nodes}"

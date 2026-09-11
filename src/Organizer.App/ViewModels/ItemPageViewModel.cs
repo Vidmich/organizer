@@ -781,6 +781,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
             case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, Model.List?.Project):
             case ChangeKind.ListRenamed when ReferenceEquals(e.List, Model.List):
+            case ChangeKind.ListMoved when ReferenceEquals(e.List, Model.List):
                 RefreshInfo();
                 return;
 

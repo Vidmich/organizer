@@ -123,6 +123,32 @@ public sealed class OrganizerRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task List_move_and_reorder_raise_events_with_context()
+    {
+        await _repo.LoadAsync();
+        var p = _repo.DefaultProject!;
+        var q = await _repo.CreateProjectAsync("Q");
+        var a = await _repo.CreateListAsync(p, "A", ListType.Notes);
+        var b = await _repo.CreateListAsync(p, "B", ListType.Notes);
+        var c = await _repo.CreateListAsync(q, "C", ListType.Notes);
+        _events.Clear();
+
+        await _repo.ReorderListsAsync(p, [b, a]);
+        await _repo.MoveListAsync(b, q);
+        await _repo.MoveListAsync(b, q);
+
+        p.Lists.Should().Equal(a);
+        q.Lists.Should().Equal(c, b);
+        _repo.FindList(q, "B").Should().BeSameAs(b);
+        _events.Select(e => e.Kind).Should().Equal(ChangeKind.ListsReordered, ChangeKind.ListMoved);
+        _events[0].Project.Should().BeSameAs(p);
+        var moved = _events[1];
+        moved.List.Should().BeSameAs(b);
+        moved.Project.Should().BeSameAs(q);
+        moved.PreviousProject.Should().BeSameAs(p);
+    }
+
+    [Fact]
     public async Task Failed_store_operation_raises_no_event()
     {
         await _repo.LoadAsync();

@@ -83,6 +83,7 @@ went to the title-bar box; Escape cleared it and returned the focus to the tree;
   parameters and returns `{ project, list, id, title, type, snippet, field, score }`; `IRepositoryAccessor.Search`
   hands the tool the service (`FixedRepositoryAccessor` owns one for tests). `SimpleSearch` is gone.
 Hooks for later tasks:
-- 12: nothing in search depends on order; `ItemsReordered` is ignored by the index.
+- 12 (done): nothing in search depends on order; `ItemsReordered`, `ListsReordered` and `ListMoved` are ignored by the
+  index (names are read from the model at query time).
 - 15: `SearchQueryTests` / `SearchServiceTests` cover the SearchService bullet of the test plan.
 - 16: `OrganizerToolsTests.Search_*` exercises prefixes and filters over MCP; extend there.

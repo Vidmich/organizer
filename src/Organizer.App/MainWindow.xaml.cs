@@ -9,7 +9,9 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Organizer.App.Services;
 using Organizer.App.ViewModels;
+using Organizer.App.Views;
 using Organizer.Core.Settings;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
@@ -32,6 +34,9 @@ public sealed partial class MainWindow : Window
     private readonly DialogService _dialogs;
     private readonly NavigationService _navigation;
     private readonly ILogger<MainWindow> _logger;
+    private ListView? _treeList; // the TreeView's inner list, for drop hit-testing
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TreeViewItem, object> _dropHooked = new();
+    private DragEventArgs? _lastDrop;
     private RectInt32 _normalBounds;
     private TreeNodeViewModel? _pendingSelection;
     private bool _closeApproved;
@@ -87,6 +92,13 @@ public sealed partial class MainWindow : Window
 
         Root.Loaded += OnRootLoaded;
         ViewModel.SelectionRequested += OnSelectionRequested;
+
+        // Drag events over the gaps between rows are raised on the TreeView; those over a row are raised
+        // on the TreeViewItem and do not bubble out of it (see TreeItem_Loaded). Both arrive marked handled
+        // by the built-in reorder code, hence handledEventsToo; the hovered node is resolved by position.
+        Tree.AddHandler(UIElement.DragOverEvent, new DragEventHandler(Tree_DragOver), handledEventsToo: true);
+        Tree.AddHandler(UIElement.DropEvent, new DragEventHandler(Tree_Drop), handledEventsToo: true);
+
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         AppWindow.Changed += OnAppWindowChanged;
         AppWindow.Closing += OnClosing;
@@ -264,10 +276,11 @@ public sealed partial class MainWindow : Window
             return; // the TreeView dropped the selection while we are still trying to select a node programmatically
         }
 
-        if (node is null && ViewModel.SelectedNode is { } current && !args.RemovedItems.Contains(current))
+        if (node is null && ViewModel.SelectedNode is { } current && ViewModel.IsAttached(current))
         {
-            // A stale node was removed (the tree was rebuilt after a reload) while the view model already
-            // selected its replacement: keep that selection instead of clearing it.
+            // The TreeView dropped its selection on its own (a stale node was removed after a reload, a
+            // sibling was re-inserted to reorder it, a drop landed on a row) while the view model still
+            // selects a node that is in the tree: put the selection back instead of going home.
             OnSelectionRequested(this, current);
             return;
         }
@@ -416,6 +429,99 @@ public sealed partial class MainWindow : Window
         {
             await node.CommitEditAsync();
         }
+    }
+
+    // ----- drag & drop --------------------------------------------------------------------------
+
+    private void Tree_DragItemsStarting(TreeView sender, TreeViewDragItemsStartingEventArgs args)
+    {
+        var nodes = args.Items.OfType<TreeNodeViewModel>().ToList();
+        DragPayload? payload = nodes switch
+        {
+            [ListNodeVm list] => DragPayload.BeginList(list.Model),
+            _ when nodes.Count > 0 && nodes.All(n => n is ItemNodeVm) => DragPayload.BeginItems(nodes.Cast<ItemNodeVm>().Select(n => n.Model)),
+            _ => null, // projects are not draggable
+        };
+
+        if (payload is null)
+        {
+            args.Cancel = true;
+            return;
+        }
+
+        payload.IsTreeDrag = true;
+        args.Data.RequestedOperation = DataPackageOperation.Move | DragDropUi.TreeNodeOperation;
+    }
+
+    private void Tree_DragItemsCompleted(TreeView sender, TreeViewDragItemsCompletedEventArgs args) => DragPayload.End();
+
+    /// <summary>Hooks the drag events of each container (containers are recycled, so only once per instance).</summary>
+    private void TreeItem_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is TreeViewItem item && !_dropHooked.TryGetValue(item, out _))
+        {
+            _dropHooked.Add(item, new object());
+            item.AddHandler(UIElement.DragOverEvent, new DragEventHandler(Tree_DragOver), handledEventsToo: true);
+            item.AddHandler(UIElement.DropEvent, new DragEventHandler(Tree_Drop), handledEventsToo: true);
+        }
+    }
+
+    private void Tree_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        DragDropUi.Describe(e, PlanFor(e), OperationFor(DragPayload.Current));
+    }
+
+    /// <summary>Tree nodes are accepted as <see cref="DragDropUi.TreeNodeOperation"/> (see there); list rows as Move.</summary>
+    private static DataPackageOperation OperationFor(DragPayload? payload) =>
+        payload is { IsTreeDrag: true } ? DragDropUi.TreeNodeOperation : DataPackageOperation.Move;
+
+    private void Tree_Drop(object sender, DragEventArgs e)
+    {
+        if (ReferenceEquals(e, _lastDrop))
+        {
+            return; // already executed by the container's handler; the event then bubbled to the tree
+        }
+
+        _lastDrop = e;
+        e.Handled = true;
+        DragDropUi.Execute(e, PlanFor(e), OperationFor(DragPayload.Current));
+    }
+
+    /// <summary>
+    /// The plan for the node under the pointer. The drag events originate at the TreeView, not at
+    /// the hovered container, so the container is found geometrically among the realized ones
+    /// (the TreeView renders a flat list, one TreeViewItem per visible node).
+    /// </summary>
+    private DropPlan? PlanFor(DragEventArgs e)
+    {
+        if (DragPayload.Current is not { } payload)
+        {
+            return null;
+        }
+
+        _treeList ??= FindDescendant<ListView>(Tree);
+        if (_treeList?.ItemsPanelRoot is not { } panel)
+        {
+            return null;
+        }
+
+        Point p = e.GetPosition(Tree);
+        foreach (UIElement child in panel.Children)
+        {
+            if (child is not TreeViewItem container || container.ActualHeight <= 0)
+            {
+                continue;
+            }
+
+            Point origin = container.TransformToVisual(Tree).TransformPoint(new Point(0, 0));
+            if (p.Y >= origin.Y && p.Y < origin.Y + container.ActualHeight)
+            {
+                return container.DataContext is TreeNodeViewModel node ? ViewModel.PlanTreeDrop(payload, node) : null;
+            }
+        }
+
+        return null;
     }
 
     // ----- context menu: Move to ▸ --------------------------------------------------------------
@@ -579,6 +685,18 @@ public sealed partial class MainWindow : Window
 
         args.Handled = true;
         ViewModel.DeleteCommand.Execute(null);
+    }
+
+    /// <summary>Ctrl+Z outside a text box: reverts the last move or reorder.</summary>
+    private void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (IsEditingText())
+        {
+            return; // text boxes have their own undo
+        }
+
+        args.Handled = true;
+        ViewModel.UndoCommand.Execute(null);
     }
 
     private bool IsEditingText() => FocusManager.GetFocusedElement(Root.XamlRoot) is TextBox;

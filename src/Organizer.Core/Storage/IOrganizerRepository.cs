@@ -13,6 +13,9 @@ public enum ChangeKind
     ListAdded,
     ListRenamed,
     ListRemoved,
+    /// <summary><see cref="RepositoryChangedEventArgs.List"/> now belongs to <see cref="RepositoryChangedEventArgs.Project"/>; it came from <see cref="RepositoryChangedEventArgs.PreviousProject"/>. Item instances and ids are unchanged.</summary>
+    ListMoved,
+    ListsReordered,
     ItemAdded,
     ItemChanged,
     ItemRemoved,
@@ -56,6 +59,9 @@ public sealed class RepositoryChangedEventArgs : EventArgs
 
     /// <summary>For <see cref="ChangeKind.ItemMoved"/>: the list the item came from.</summary>
     public ItemList? PreviousList { get; init; }
+
+    /// <summary>For <see cref="ChangeKind.ListMoved"/>: the project the list came from.</summary>
+    public Project? PreviousProject { get; init; }
 
     /// <summary>For renames: the name before the change.</summary>
     public string? PreviousName { get; init; }
@@ -106,6 +112,12 @@ public interface IOrganizerRepository
     Task RenameListAsync(ItemList list, string newName, CancellationToken ct = default);
 
     Task DeleteListAsync(ItemList list, CancellationToken ct = default);
+
+    /// <summary>Moves a list (folder) to another project. Raises <see cref="ChangeKind.ListMoved"/>.</summary>
+    Task MoveListAsync(ItemList list, Project target, CancellationToken ct = default);
+
+    /// <summary>Sets the manual order of a project's lists. Raises <see cref="ChangeKind.ListsReordered"/>.</summary>
+    Task ReorderListsAsync(Project project, IReadOnlyList<ItemList> newOrder, CancellationToken ct = default);
 
     Task<Item> CreateItemAsync(ItemList list, Item template, CancellationToken ct = default);
 

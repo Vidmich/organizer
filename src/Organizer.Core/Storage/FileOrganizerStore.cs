@@ -269,7 +269,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
         var list = new ItemList(project, folder, type, path)
         {
             Created = Now(),
-            Order = project.Lists.Count == 0 ? 0 : project.Lists.Max(l => l.Order) + 1,
+            Order = ManualOrder.Next(project.Lists.Select(l => l.Order)),
         };
 
         SelfWrites.Mark(path);
@@ -314,6 +314,91 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
         RemoveList(list);
         return Task.CompletedTask;
+    }
+
+    public async Task MoveListAsync(ItemList list, Project target, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(target);
+        Project source = list.Project;
+        if (ReferenceEquals(source, target))
+        {
+            return;
+        }
+
+        string newPath = PathGuard.Combine(target.Path, list.Name);
+        if (Directory.Exists(newPath) || target.Lists.Any(l => l.Name.Equals(list.Name, PathGuard.PathComparison)))
+        {
+            throw new InvalidOperationException($"A list named '{list.Name}' already exists in project '{target.Name}'.");
+        }
+
+        MoveDirectory(list.Path, newPath);
+        _listLocks.TryRemove(list.Path, out _);
+        source.Lists.Remove(list);
+        list.Project = target;
+        Rebase(list, newPath);
+        list.Order = ManualOrder.Next(target.Lists.Select(l => l.Order));
+        target.Lists.Add(list);
+        await WriteListOrderAsync(list, ct).ConfigureAwait(false);
+    }
+
+    public async Task ReorderListsAsync(Project project, IReadOnlyList<ItemList> newOrder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(newOrder);
+
+        var ordered = new List<ItemList>(project.Lists.Count);
+        foreach (var list in newOrder)
+        {
+            if (!ReferenceEquals(list.Project, project) || !project.Lists.Contains(list))
+            {
+                throw new ArgumentException($"List '{list}' does not belong to project '{project}'.", nameof(newOrder));
+            }
+
+            if (!ordered.Contains(list))
+            {
+                ordered.Add(list);
+            }
+        }
+
+        foreach (var list in project.Lists)
+        {
+            if (!ordered.Contains(list))
+            {
+                ordered.Add(list);
+            }
+        }
+
+        int[] orders = ManualOrder.Assign(ordered.Select(l => l.Order).ToArray());
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].Order != orders[i])
+            {
+                ordered[i].Order = orders[i];
+                await WriteListOrderAsync(ordered[i], ct).ConfigureAwait(false);
+            }
+        }
+
+        project.Lists.Clear();
+        foreach (var list in ordered)
+        {
+            project.Lists.Add(list);
+        }
+    }
+
+    /// <summary>Rewrites <c>_list.md</c> with the list's current order, keeping description and unknown fields.</summary>
+    private async Task WriteListOrderAsync(ItemList list, CancellationToken ct)
+    {
+        var meta = await ReadListMetadataAsync(list.Path, ct).ConfigureAwait(false);
+        meta.Type = list.Type;
+        meta.NextId = Math.Max(meta.NextId, list.NextId);
+        meta.Order = list.Order;
+        if (meta.Created == default)
+        {
+            meta.Created = list.Created;
+        }
+
+        await WriteListMetadataAsync(list, meta, ct).ConfigureAwait(false);
     }
 
     // ---------------------------------------------------------------- items
@@ -431,16 +516,17 @@ public sealed class FileOrganizerStore : IOrganizerStore
             }
         }
 
+        int[] orders = ManualOrder.Assign(ordered.Select(i => i.Order).ToArray());
         for (int i = 0; i < ordered.Count; i++)
         {
             var item = ordered[i];
-            if (item.Order == i)
+            if (item.Order == orders[i])
             {
                 continue;
             }
 
             // A pure reorder is not a content edit, so `updated` is left alone.
-            item.Order = i;
+            item.Order = orders[i];
             await WriteItemAsync(item, list, ct).ConfigureAwait(false);
         }
 
@@ -465,7 +551,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
             int id = Math.Max(Math.Max(meta.NextId, list.NextId), Math.Max(MaxItemId(list), MaxItemIdOnDisk(list.Path)) + 1);
             item.Id = id;
-            item.Order = list.Items.Count == 0 ? 0 : list.Items.Max(i => i.Order) + 1;
+            item.Order = ManualOrder.Next(list.Items.Select(i => i.Order));
             item.List = list;
             item.FilePath = "";
 

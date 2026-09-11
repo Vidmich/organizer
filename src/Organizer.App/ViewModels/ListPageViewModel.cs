@@ -14,6 +14,13 @@ namespace Organizer.App.ViewModels;
 public sealed record MilestoneAssignment(TaskRowVm Task, TaskRowVm? Milestone);
 
 /// <summary>
+/// Where a drag hovers over the rows: an insertion point (<see cref="Index"/> into
+/// <see cref="ListPageViewModel.Rows"/>, 0 … Count) or, with <see cref="Into"/> set, a row to drop
+/// onto (a milestone or the "Unscheduled" header).
+/// </summary>
+public sealed record RowDrop(int Index, object? Into = null);
+
+/// <summary>
 /// View model of <see cref="Views.ListPage"/>: the rows of one <see cref="ItemList"/> filtered and
 /// sorted for display, the selection, and the inline/bulk edit commands. Listens to the repository
 /// so external edits show up live; disposed when the page is navigated away from.
@@ -123,6 +130,9 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial SortOption SelectedSort { get; set; }
+
+    /// <summary>True when the rows follow the manual order, the only sort in which dropping between rows reorders.</summary>
+    public bool IsManualSort => SelectedSort?.Key == "manual";
 
     /// <summary>Issues: 0 = All, then one per <see cref="IssueStatus"/> in enum order.</summary>
     [ObservableProperty]
@@ -540,6 +550,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         switch (e.Kind)
         {
             case ChangeKind.ListRenamed when mine:
+            case ChangeKind.ListMoved when mine:
             case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, List.Project):
                 Name = List.Name;
                 Subtitle = List.Project.Name;
@@ -747,6 +758,228 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     private Task AssignMilestoneAsync(IEnumerable<TaskRowVm> tasks, TaskRowVm? milestone) =>
         BulkAsync("Set milestone", tasks.Where(t => !t.Model.IsMilestone && t.Model.ParentId != milestone?.Id), row => row.Model.ParentId = milestone?.Id);
+
+    // ----- drag & drop --------------------------------------------------------------------------
+
+    /// <summary>What dropping <paramref name="payload"/> at <paramref name="drop"/> would do; null for silently refused positions.</summary>
+    public DropPlan? PlanDrop(DragPayload payload, RowDrop drop)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        ArgumentNullException.ThrowIfNull(drop);
+        if (!payload.IsItems || payload.SourceList is null || _repository is null || _disposed)
+        {
+            return null;
+        }
+
+        bool foreign = !ReferenceEquals(payload.SourceList, List);
+        IReadOnlyList<Item> items = payload.Items;
+        var tasks = items.OfType<TaskItem>().Where(t => !t.IsMilestone).ToList();
+        string what = MainViewModel.Describe(items);
+
+        if (drop.Into is not null)
+        {
+            if (Type != ListType.Tasks)
+            {
+                return null;
+            }
+
+            switch (drop.Into)
+            {
+                case TaskRowVm { IsMilestone: true } milestone when !payload.Contains(milestone.Model):
+                    if (!foreign && tasks.Count == 0)
+                    {
+                        return DropPlan.Refused("Milestones cannot be nested");
+                    }
+
+                    if (!foreign && tasks.All(t => t.ParentId == milestone.Id))
+                    {
+                        return null;
+                    }
+
+                    return new DropPlan(
+                        $"Move {what} to milestone '{milestone.MilestoneMenuText}'",
+                        () => DropAsync(items, foreign, milestone.Id, anchor: null, after: false, reorder: false, parentChange: true));
+
+                case TaskGroupHeaderVm:
+                    if (!foreign && (tasks.Count == 0 || tasks.All(t => NormalizeParent(t.ParentId) is null)))
+                    {
+                        return null;
+                    }
+
+                    return new DropPlan(
+                        $"Move {what} to Unscheduled",
+                        () => DropAsync(items, foreign, null, anchor: null, after: false, reorder: false, parentChange: true));
+
+                default:
+                    return null;
+            }
+        }
+
+        object? above = drop.Index > 0 && drop.Index - 1 < Rows.Count ? Rows[drop.Index - 1] : null;
+        object? below = drop.Index >= 0 && drop.Index < Rows.Count ? Rows[drop.Index] : null;
+        bool aboveDragged = above is ItemRowVm a && payload.Contains(a.Model);
+        bool belowDragged = below is ItemRowVm b && payload.Contains(b.Model);
+        if (!foreign && (aboveDragged && belowDragged || aboveDragged && below is null || belowDragged && above is null))
+        {
+            return null; // dropping the selection onto its own edge changes nothing
+        }
+
+        Item? anchor;
+        bool after;
+        if (below is ItemRowVm belowRow)
+        {
+            anchor = belowRow.Model;
+            after = false;
+        }
+        else if (above is ItemRowVm aboveRow)
+        {
+            anchor = aboveRow.Model;
+            after = true;
+        }
+        else
+        {
+            anchor = null;
+            after = false;
+        }
+
+        bool grouped = Type == ListType.Tasks;
+        int? parent = grouped ? GroupOf(above, below) : null;
+        bool parentChange = grouped && (foreign ? parent is not null : tasks.Any(t => NormalizeParent(t.ParentId) != parent));
+        bool reorder = IsManualSort;
+        if (!foreign && !reorder && !parentChange)
+        {
+            return DropPlan.Refused("Sort by 'Manual order' to reorder");
+        }
+
+        string caption;
+        if (foreign)
+        {
+            caption = $"Move {what} here";
+        }
+        else if (parentChange)
+        {
+            caption = parent is { } id ? $"Move {what} to milestone '{TitleOfMilestone(id)}'" : $"Move {what} to Unscheduled";
+        }
+        else
+        {
+            caption = below is ItemRowVm bl ? $"Move {what} before '{bl.Title}'"
+                : above is ItemRowVm ab ? $"Move {what} after '{ab.Title}'"
+                : $"Move {what} to the end";
+        }
+
+        return new DropPlan(caption, () => DropAsync(items, foreign, parent, anchor, after, reorder, parentChange));
+    }
+
+    /// <summary>The milestone (null = unscheduled) an item inserted between <paramref name="above"/> and <paramref name="below"/> belongs to.</summary>
+    private int? GroupOf(object? above, object? below)
+    {
+        if (below is TaskRowVm { IsMilestone: false } next)
+        {
+            return NormalizeParent(next.ParentId);
+        }
+
+        return above switch
+        {
+            TaskRowVm { IsMilestone: true } milestone => milestone.Id,
+            TaskRowVm previous => NormalizeParent(previous.ParentId),
+            _ => null,
+        };
+    }
+
+    /// <summary>A parent id that points to no milestone in this list counts as unscheduled.</summary>
+    private int? NormalizeParent(int? parentId) =>
+        parentId is { } id && _rows.Values.OfType<TaskRowVm>().Any(r => r.Model.IsMilestone && r.Id == id) ? id : null;
+
+    private string TitleOfMilestone(int id) =>
+        _rows.Values.OfType<TaskRowVm>().FirstOrDefault(r => r.Model.IsMilestone && r.Id == id)?.MilestoneMenuText ?? $"#{id}";
+
+    /// <summary>
+    /// Applies a drop: items from another list are moved here first (with the owner's
+    /// confirmations), then the milestone is set on the tasks and the manual order updated. One
+    /// undo entry reverts all of it.
+    /// </summary>
+    private Task DropAsync(IReadOnlyList<Item> items, bool foreign, int? parent, Item? anchor, bool after, bool reorder, bool parentChange) => RunAsync("Move", async () =>
+    {
+        IOrganizerRepository repo = RequireRepository();
+        ItemList? source = items.Count > 0 ? items[0].List : null;
+        if (source is null)
+        {
+            return;
+        }
+
+        string what = MainViewModel.Describe(items);
+        List<Item> targetBefore = MainViewModel.Ordered(List);
+        List<Item> sourceBefore = foreign ? MainViewModel.Ordered(source) : targetBefore;
+        IReadOnlyList<MovedItem>? moved = null;
+        IReadOnlyList<Item> working = items;
+        if (foreign)
+        {
+            moved = await _owner.MoveItemsAsync(items, List);
+            if (moved is null || moved.Count == 0 || _disposed)
+            {
+                return;
+            }
+
+            working = moved.Select(m => m.Moved).ToList();
+        }
+
+        if (anchor is not null && !ReferenceEquals(anchor.List, List))
+        {
+            anchor = null; // disappeared while a dialog was open
+        }
+
+        var parentChanges = new List<(TaskItem Task, int? Previous)>();
+        if (parentChange)
+        {
+            foreach (TaskItem task in working.OfType<TaskItem>().Where(t => !t.IsMilestone && t.ParentId != parent))
+            {
+                parentChanges.Add((task, task.ParentId));
+                task.ParentId = parent;
+                await repo.SaveItemAsync(task);
+            }
+        }
+
+        if (reorder)
+        {
+            await repo.ReorderAsync(List, MainViewModel.Arrange(MainViewModel.Ordered(List), working, anchor, after));
+        }
+
+        string description = foreign ? $"move of {what} to {List}"
+            : parentChanges.Count > 0 ? $"milestone change of {what}"
+            : $"reorder of {what}";
+        _owner.RecordUndo(description, async () =>
+        {
+            if (moved is not null)
+            {
+                await _owner.MoveBackAsync(moved, source, sourceBefore);
+                return;
+            }
+
+            foreach ((TaskItem task, int? previous) in parentChanges)
+            {
+                if (ReferenceEquals(task.List, List))
+                {
+                    task.ParentId = previous;
+                    await repo.SaveItemAsync(task);
+                }
+            }
+
+            if (reorder)
+            {
+                await repo.ReorderAsync(List, targetBefore.Where(i => ReferenceEquals(i.List, List)).ToList());
+            }
+        });
+
+        if (!_disposed)
+        {
+            foreach (Item item in working)
+            {
+                FindRow(item)?.Refresh();
+            }
+
+            ApplyView(reset: false);
+        }
+    });
 
     [RelayCommand]
     private void ClearFilter()

@@ -499,12 +499,22 @@
             </Grid>
         </Grid>
 
-        <!--  Rows  -->
-        <Grid Grid.Row="3" Margin="0,4,0,0">
+        <!--  Rows (the host grid is the drop surface so an empty list accepts drops too)  -->
+        <Grid
+            x:Name="RowsHost"
+            Grid.Row="3"
+            Margin="0,4,0,0"
+            AllowDrop="True"
+            DragLeave="RowsHost_DragLeave"
+            DragOver="RowsHost_DragOver"
+            Drop="RowsHost_Drop">
             <ListView
                 x:Name="RowsView"
+                CanDragItems="True"
                 ContainerContentChanging="RowsView_ContainerContentChanging"
                 DoubleTapped="RowsView_DoubleTapped"
+                DragItemsCompleted="RowsView_DragItemsCompleted"
+                DragItemsStarting="RowsView_DragItemsStarting"
                 IsItemClickEnabled="False"
                 ItemTemplateSelector="{StaticResource RowTemplateSelector}"
                 ItemsSource="{x:Bind ViewModel.Rows}"
@@ -521,6 +531,29 @@
                     </Style>
                 </ListView.ItemContainerStyle>
             </ListView>
+
+            <!--  Drop indicators: a line between rows, a frame around a milestone / the Unscheduled header  -->
+            <Rectangle
+                x:Name="DropLine"
+                Height="2"
+                Margin="12,0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                Fill="{ThemeResource AccentFillColorDefaultBrush}"
+                IsHitTestVisible="False"
+                RadiusX="1"
+                RadiusY="1"
+                Visibility="Collapsed" />
+            <Border
+                x:Name="DropBox"
+                Margin="8,0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Top"
+                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                BorderThickness="2"
+                CornerRadius="4"
+                IsHitTestVisible="False"
+                Visibility="Collapsed" />
 
             <!--  Empty states  -->
             <StackPanel

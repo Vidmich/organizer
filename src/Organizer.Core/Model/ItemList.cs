@@ -14,7 +14,8 @@ public sealed class ItemList
         Path = path;
     }
 
-    public Project Project { get; }
+    /// <summary>Owning project; re-pointed by the store when the list is moved to another project.</summary>
+    public Project Project { get; set; }
 
     /// <summary>Display name; equals the folder name.</summary>
     public string Name { get; set; }

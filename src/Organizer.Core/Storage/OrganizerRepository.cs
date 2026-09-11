@@ -131,6 +131,27 @@ public sealed class OrganizerRepository : IOrganizerRepository
         Raise(new RepositoryChangedEventArgs(ChangeKind.ListRemoved, list.Project, list));
     }
 
+    public async Task MoveListAsync(ItemList list, Project target, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(target);
+        Project source = list.Project;
+        if (ReferenceEquals(source, target))
+        {
+            return;
+        }
+
+        await Locked(() => Store.MoveListAsync(list, target, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ListMoved, target, list) { PreviousProject = source });
+    }
+
+    public async Task ReorderListsAsync(Project project, IReadOnlyList<ItemList> newOrder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        await Locked(() => Store.ReorderListsAsync(project, newOrder, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ListsReordered, project));
+    }
+
     // ---------------------------------------------------------------- items
 
     public async Task<Item> CreateItemAsync(ItemList list, Item template, CancellationToken ct = default)

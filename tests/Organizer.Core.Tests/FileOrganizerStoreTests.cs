@@ -247,11 +247,11 @@ public sealed class FileOrganizerStoreTests : IDisposable
         var tasks = await _store.CreateListAsync(project, "Tasks", ListType.Tasks);
 
         issues.Order.Should().Be(0);
-        tasks.Order.Should().Be(1);
+        tasks.Order.Should().Be(10);
         issues.Project.Should().BeSameAs(project);
         project.Lists.Should().Equal(issues, tasks);
         _tmp.ReadFile("P/Issues/_list.md").Should().Be("---\ntype: issues\nnextId: 1\norder: 0\ncreated: 2026-09-11T10:15:00+00:00\n---\n");
-        _tmp.ReadFile("P/Tasks/_list.md").Should().Contain("type: tasks\n").And.Contain("order: 1\n");
+        _tmp.ReadFile("P/Tasks/_list.md").Should().Contain("type: tasks\n").And.Contain("order: 10\n");
     }
 
     [Fact]
@@ -297,6 +297,79 @@ public sealed class FileOrganizerStoreTests : IDisposable
         item.List.Should().BeNull();
     }
 
+    [Fact]
+    public async Task MoveList_moves_the_folder_keeps_ids_and_appends_to_the_target_order()
+    {
+        var (a, bugs) = await NewProjectAndList("A", "Bugs", ListType.Issues);
+        var b = await _store.CreateProjectAsync("B");
+        var existing = await _store.CreateListAsync(b, "Notes", ListType.Notes);
+        var one = await _store.CreateItemAsync(bugs, new Issue { Title = "One" });
+        var two = await _store.CreateItemAsync(bugs, new Issue { Title = "Two" });
+        _tmp.WriteFile("A/Bugs/_list.md", "---\ntype: issues\nnextId: 3\norder: 0\ncreated: 2026-01-01T00:00:00+00:00\ncolor: red\n---\n\nBug list.\n");
+
+        await _store.MoveListAsync(bugs, b);
+
+        bugs.Project.Should().BeSameAs(b);
+        bugs.Path.Should().Be(_tmp.Sub("B", "Bugs"));
+        bugs.Order.Should().Be(existing.Order + ManualOrder.Step);
+        a.Lists.Should().BeEmpty();
+        b.Lists.Should().Equal(existing, bugs);
+        bugs.Items.Should().Equal(one, two);
+        (one.Id, two.Id).Should().Be((1, 2));
+        one.FilePath.Should().Be(_tmp.Sub("B", "Bugs", "0001-one.md"));
+        one.List.Should().BeSameAs(bugs);
+        Directory.Exists(_tmp.Sub("A", "Bugs")).Should().BeFalse();
+        _tmp.ReadFile("B/Bugs/_list.md").Should().Be(
+            "---\ntype: issues\nnextId: 3\norder: 10\ncreated: 2026-01-01T00:00:00+00:00\ncolor: red\n---\n\nBug list.\n");
+        await AssertDiskMatchesModel(a);
+        await AssertDiskMatchesModel(b);
+
+        // a third item continues the id sequence in the new place
+        var three = await _store.CreateItemAsync(bugs, new Issue { Title = "Three" });
+        three.Id.Should().Be(3);
+        three.FilePath.Should().Be(_tmp.Sub("B", "Bugs", "0003-three.md"));
+    }
+
+    [Fact]
+    public async Task MoveList_rejects_a_name_clash_and_ignores_the_same_project()
+    {
+        var (a, notes) = await NewProjectAndList("A", "Notes", ListType.Notes);
+        var (b, _) = await NewProjectAndList("B", "Notes", ListType.Notes);
+
+        await ((Func<Task>)(() => _store.MoveListAsync(notes, b))).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*already exists*");
+        notes.Project.Should().BeSameAs(a);
+        Directory.Exists(_tmp.Sub("A", "Notes")).Should().BeTrue();
+
+        await _store.MoveListAsync(notes, a);
+        a.Lists.Should().Equal(notes);
+    }
+
+    [Fact]
+    public async Task ReorderLists_rewrites_only_changed_metadata_and_keeps_extra_fields()
+    {
+        var p = await _store.CreateProjectAsync("P");
+        var x = await _store.CreateListAsync(p, "X", ListType.Notes);
+        var y = await _store.CreateListAsync(p, "Y", ListType.Notes);
+        var z = await _store.CreateListAsync(p, "Z", ListType.Notes);
+        _tmp.WriteFile("P/Z/_list.md", "---\ntype: notes\nnextId: 1\norder: 20\ncreated: 2026-09-11T10:15:00+00:00\ncolor: blue\n---\n\nZ list.\n");
+        var stamps = p.Lists.ToDictionary(l => l.Name, l => File.GetLastWriteTimeUtc(Path.Combine(l.Path, ItemList.MetadataFileName)));
+        await Task.Delay(30);
+
+        await _store.ReorderListsAsync(p, [x, z, y]);
+
+        p.Lists.Should().Equal(x, z, y);
+        (x.Order, z.Order, y.Order).Should().Be((0, 5, 10));
+        File.GetLastWriteTimeUtc(Path.Combine(x.Path, ItemList.MetadataFileName)).Should().Be(stamps["X"]);
+        File.GetLastWriteTimeUtc(Path.Combine(y.Path, ItemList.MetadataFileName)).Should().Be(stamps["Y"]);
+        _tmp.ReadFile("P/Z/_list.md").Should().Be("---\ntype: notes\nnextId: 1\norder: 5\ncreated: 2026-09-11T10:15:00+00:00\ncolor: blue\n---\n\nZ list.\n");
+        await AssertDiskMatchesModel(p);
+
+        var other = await _store.CreateProjectAsync("Other");
+        var foreign = await _store.CreateListAsync(other, "F", ListType.Notes);
+        await ((Func<Task>)(() => _store.ReorderListsAsync(p, [foreign]))).Should().ThrowAsync<ArgumentException>();
+    }
+
     // ---------------------------------------------------------------- items
 
     [Fact]
@@ -312,7 +385,7 @@ public sealed class FileOrganizerStoreTests : IDisposable
         first.Id.Should().Be(1);
         second.Id.Should().Be(2);
         first.Order.Should().Be(0);
-        second.Order.Should().Be(1);
+        second.Order.Should().Be(10, "new items leave gaps for later reordering");
         first.List.Should().BeSameAs(list);
         first.Created.Should().Be(T0 + TimeSpan.FromMinutes(5));
         first.Updated.Should().Be(first.Created);
@@ -562,25 +635,32 @@ public sealed class FileOrganizerStoreTests : IDisposable
         await Task.Delay(30); // make sure a rewrite would be observable
         _time.Advance(TimeSpan.FromHours(1));
 
+        // c (order 20) goes first: there is no room below a's 0, so everything is renumbered in steps of 10
         await _store.ReorderAsync(list, [c, a, b]);
 
         list.Items.Should().Equal(c, a, b);
-        (c.Order, a.Order, b.Order).Should().Be((0, 1, 2));
+        (c.Order, a.Order, b.Order).Should().Be((0, 10, 20));
         a.Updated.Should().Be(T0);
         File.GetLastWriteTimeUtc(a.FilePath).Should().BeAfter(before[a.Id]);
         File.GetLastWriteTimeUtc(b.FilePath).Should().BeAfter(before[b.Id]);
         File.GetLastWriteTimeUtc(c.FilePath).Should().BeAfter(before[c.Id]);
         _tmp.ReadFile("P/Notes/0003-c.md").Should().Contain("order: 0\n").And.Contain("updated: 2026-09-11T10:15:00+00:00\n");
 
-        // second pass: only b changes position, so a and c are left untouched
+        // second pass: b slips into the gap between c and a, so only b's file is rewritten
         var stamps = list.Items.ToDictionary(i => i.Id, i => File.GetLastWriteTimeUtc(i.FilePath));
         await Task.Delay(30);
         await _store.ReorderAsync(list, [c, b, a]);
 
+        list.Items.Should().Equal(c, b, a);
+        (c.Order, b.Order, a.Order).Should().Be((0, 5, 10));
         File.GetLastWriteTimeUtc(c.FilePath).Should().Be(stamps[c.Id]);
-        File.GetLastWriteTimeUtc(a.FilePath).Should().BeAfter(stamps[a.Id]);
+        File.GetLastWriteTimeUtc(a.FilePath).Should().Be(stamps[a.Id]);
         File.GetLastWriteTimeUtc(b.FilePath).Should().BeAfter(stamps[b.Id]);
         await AssertDiskMatchesModel(project);
+
+        // a fresh load sees the same order
+        var reloaded = await _tmp.NewStore(_time).LoadListAsync(project, list.Path);
+        reloaded!.Items.Select(i => i.Title).Should().Equal("c", "b", "a");
     }
 
     [Fact]
