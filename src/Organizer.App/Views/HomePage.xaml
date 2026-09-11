@@ -47,6 +47,7 @@
                     <RowDefinition />
                     <RowDefinition />
                     <RowDefinition />
+                    <RowDefinition />
                 </Grid.RowDefinitions>
                 <TextBlock Grid.Row="0" Grid.Column="0" FontFamily="Consolas" Text="Ctrl+N" />
                 <TextBlock Grid.Row="0" Grid.Column="1" Text="New item in the current list" />
@@ -60,6 +61,8 @@
                 <TextBlock Grid.Row="4" Grid.Column="1" Text="Reload from disk" />
                 <TextBlock Grid.Row="5" Grid.Column="0" FontFamily="Consolas" Text="Ctrl+," />
                 <TextBlock Grid.Row="5" Grid.Column="1" Text="Settings" />
+                <TextBlock Grid.Row="6" Grid.Column="0" FontFamily="Consolas" Text="Ctrl+K" />
+                <TextBlock Grid.Row="6" Grid.Column="1" Text="Search everywhere (Ctrl+F filters the open list)" />
             </Grid>
         </StackPanel>
     </ScrollViewer>

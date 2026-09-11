@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using Organizer.Core.Model;
+using Organizer.Core.Search;
 
 namespace Organizer.Mcp.Tools;
 
@@ -141,5 +142,16 @@ public sealed class ItemPatch
 /// <summary>Result of a delete.</summary>
 public sealed record OkResult(bool Ok, string Message);
 
-/// <summary>One <c>search</c> hit.</summary>
-public sealed record SearchHit(string Project, string List, int Id, string Title, string Type, string Snippet, double Score);
+/// <summary>One <c>search</c> hit: where the item is, a piece of its body and where the best match was (<c>id</c>, <c>title</c>, <c>label</c>, <c>body</c> or <c>none</c> for filter-only queries).</summary>
+public sealed record SearchHitInfo(string Project, string List, int Id, string Title, string Type, string Snippet, string Field, double Score)
+{
+    public static SearchHitInfo From(SearchHit hit) => new(
+        hit.Project?.Name ?? "",
+        hit.List?.Name ?? "",
+        hit.Item.Id,
+        hit.Item.Title,
+        EnumNames.ToName(hit.Item.ListType),
+        hit.Snippet,
+        EnumNames.ToName(hit.Field),
+        hit.Score);
+}

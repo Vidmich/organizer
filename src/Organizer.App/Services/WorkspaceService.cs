@@ -1,14 +1,16 @@
 using Microsoft.Extensions.Logging;
+using Organizer.Core.Search;
 using Organizer.Core.Storage;
 
 namespace Organizer.App.Services;
 
-/// <summary><see cref="IWorkspaceService"/> over <see cref="FileOrganizerStore"/>, <see cref="OrganizerRepository"/> and <see cref="DataFolderWatcher"/>.</summary>
+/// <summary><see cref="IWorkspaceService"/> over <see cref="FileOrganizerStore"/>, <see cref="OrganizerRepository"/>, <see cref="DataFolderWatcher"/> and <see cref="SearchService"/>.</summary>
 public sealed class WorkspaceService : IWorkspaceService, IDisposable
 {
     private readonly ILoggerFactory _loggers;
     private readonly ILogger<WorkspaceService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private SearchService? _search;
 
     public WorkspaceService(ILoggerFactory loggers)
     {
@@ -21,6 +23,8 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
     public IOrganizerRepository? Repository { get; private set; }
 
     public DataFolderWatcher? Watcher { get; private set; }
+
+    public ISearchService? Search => _search;
 
     public bool IsOpen => Repository is not null;
 
@@ -55,6 +59,7 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
             DataPath = store.RootPath;
             Repository = repository;
             Watcher = watcher;
+            _search = new SearchService(repository, _loggers.CreateLogger<SearchService>());
             _logger.LogInformation("Opened data folder {Path} ({Projects} projects)", store.RootPath, repository.Projects.Count);
         }
         finally
@@ -116,6 +121,8 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
             _logger.LogInformation("Closed data folder {Path}", DataPath);
         }
 
+        _search?.Dispose();
+        _search = null;
         Watcher = null;
         Repository = null;
         DataPath = null;

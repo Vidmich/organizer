@@ -24,6 +24,9 @@ public interface INavigationService
 
     void NavigateToSettings();
 
+    /// <summary>Shows the full result list for a search query.</summary>
+    void NavigateToSearch(string query);
+
     /// <summary>Re-shows the current page for the same target (after a rename or an external change).</summary>
     void Refresh();
 

@@ -97,16 +97,15 @@ process gave `Error: Port 8765 is already in use.` without crashing, and app exi
   message is the tool's, not the SDK's binding error). Type-specific fields on the wrong list type, unknown names,
   bad enum values, store rules (default project, duplicates, invalid names) and disk errors surface as `McpException`
   → `isError` result `An error occurred invoking 'tool': <message>`; anything else stays generic.
-- `search` uses `Tools/SimpleSearch` (case-insensitive AND over title, labels/tags, body; `#12` = id; ranking
-  title > labels > body, then updated desc; ±60-char snippet) until task 11's search service exists.
+- `search` used a stop-gap `Tools/SimpleSearch` until task 11 replaced it with the Core `ISearchService` (same hit
+  shape plus `field`; query prefixes such as `status:open` are accepted).
 - `Resources/OrganizerResources`: `organizer://{project}/{list}/{id}` returns the item's Markdown file as
   `text/markdown` (names percent-encoded).
 - Tests: `McpTestHost` starts a host on a free port over a temp folder and connects the SDK's `HttpClientTransport`
   client; `McpServerHostTests` (lifecycle, port in use, restart, health, handshake clients) and
   `OrganizerToolsTests` (discovery, every tool positive + negative, disk truth, filters/paging, search, resource).
 Hooks for later tasks:
-- 11: replace `SimpleSearch` in the `search` tool with the Core `ISearchService` (same hit shape: project, list,
-  id, title, type, snippet, score).
+- 11 (done): `SimpleSearch` replaced by the Core `ISearchService` via `IRepositoryAccessor.Search`.
 - 13: the tray tooltip can show `McpController.Status`; nothing in the host needs to change.
 - 14: the App now depends on the `Microsoft.AspNetCore.App` shared framework (transitively through Organizer.Mcp);
   the self-contained publish bundles it, a framework-dependent build needs the ASP.NET Core 10 runtime installed.

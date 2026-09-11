@@ -388,8 +388,9 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         hits.EnumerateArray().Select(h => (h.GetProperty("project").GetString(), h.GetProperty("list").GetString()))
             .Should().Equal((b, "Bugs"), (b, "Todo"), (a, "Notes"));
         hits[0].GetProperty("score").GetDouble().Should().BeGreaterThan(hits[2].GetProperty("score").GetDouble());
+        hits.EnumerateArray().Select(h => h.GetProperty("field").GetString()).Should().Equal("title", "label", "body");
         hits[2].GetProperty("snippet").GetString().Should().Contain(needle).And.NotBe("Plain note");
-        hits[0].GetProperty("snippet").GetString().Should().Be($"{needle} crash");
+        hits[0].GetProperty("snippet").GetString().Should().BeEmpty("the issue has no body");
 
         (await Call("search", new { query = needle, project = a })).GetArrayLength().Should().Be(1);
         (await Call("search", new { query = needle, type = "issues" })).EnumerateArray().Single().GetProperty("list").GetString().Should().Be("Bugs");
@@ -397,7 +398,11 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         (await Call("search", new { query = needle, limit = 2 })).GetArrayLength().Should().Be(2);
         (await Call("search", new { query = "#1 " + needle, project = a })).GetArrayLength().Should().Be(1);
         (await Call("search", new { query = "#2 " + needle, project = a })).GetArrayLength().Should().Be(0);
+        (await Call("search", new { query = $"project:\"{a}\" {needle}" })).GetArrayLength().Should().Be(1, "filters in the query text work too");
+        (await Call("search", new { query = $"type:issues label:ui {needle}" })).EnumerateArray().Single().GetProperty("id").GetInt32().Should().Be(hits[0].GetProperty("id").GetInt32());
+        (await Call("search", new { query = $"is:open {needle}" })).GetArrayLength().Should().Be(2, "notes are neither open nor done");
         (await CallForError("search", new { query = "   " })).Should().Be("Parameter 'query' is required.");
+        (await CallForError("search", new { query = "project:nope x" })).Should().Be("Project 'nope' not found.");
     }
 
     // ---------------------------------------------------------------- resources

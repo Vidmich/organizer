@@ -53,6 +53,13 @@ public sealed class NavigationService : INavigationService
 
     public void NavigateToSettings() => Navigate(typeof(SettingsPage), null, SettingsTarget.Instance);
 
+    public void NavigateToSearch(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        var target = new SearchTarget(query);
+        Navigate(typeof(SearchResultsPage), target, target);
+    }
+
     public void Refresh()
     {
         _force = true;
@@ -68,6 +75,9 @@ public sealed class NavigationService : INavigationService
                     break;
                 case SettingsTarget:
                     NavigateToSettings();
+                    break;
+                case SearchTarget search:
+                    NavigateToSearch(search.Query);
                     break;
                 default:
                     NavigateHome();
@@ -94,6 +104,9 @@ public sealed class NavigationService : INavigationService
         // Pages are cheap to recreate and the tree is the navigation model; no back stack.
         frame.BackStack.Clear();
     }
+
+    /// <summary><see cref="CurrentTarget"/> while the search results page is shown; also the page's navigation parameter.</summary>
+    public sealed record SearchTarget(string Query);
 
     /// <summary>Marker for <see cref="CurrentTarget"/> while the settings page is shown.</summary>
     public sealed class SettingsTarget

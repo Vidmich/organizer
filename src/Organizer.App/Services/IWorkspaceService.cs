@@ -1,3 +1,4 @@
+using Organizer.Core.Search;
 using Organizer.Core.Storage;
 
 namespace Organizer.App.Services;
@@ -14,6 +15,9 @@ public interface IWorkspaceService
     IOrganizerRepository? Repository { get; }
 
     DataFolderWatcher? Watcher { get; }
+
+    /// <summary>Search over <see cref="Repository"/>; its index follows the repository's events.</summary>
+    ISearchService? Search { get; }
 
     bool IsOpen { get; }
 

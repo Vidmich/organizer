@@ -1,3 +1,4 @@
+using Organizer.Core.Search;
 using Organizer.Core.Storage;
 using Organizer.Mcp.Hosting;
 
@@ -14,4 +15,6 @@ public sealed class WorkspaceRepositoryAccessor : IRepositoryAccessor
     }
 
     public IOrganizerRepository? Current => _workspace.Repository;
+
+    public ISearchService? Search => _workspace.Search;
 }

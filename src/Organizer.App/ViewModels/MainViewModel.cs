@@ -821,6 +821,30 @@ public sealed partial class MainViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>Selects an item in the tree and opens its page with the focus (search results, suggestions).</summary>
+    public void OpenItem(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ItemList? list = item.List;
+        TreeNodeViewModel? node = list is null ? null : FindNode($"{list.Project.Name}/{list.Name}/{item.Id}");
+        if (node is null)
+        {
+            ShowMessage(InfoBarSeverity.Warning, "Item not found", $"#{item.Id} {item.Title} is no longer in the tree.");
+            return;
+        }
+
+        OpenCommand.Execute(node);
+    }
+
+    /// <summary>Shows the results page for <paramref name="query"/> (the tree selection stays where it is, like for settings).</summary>
+    public Task ShowSearchResultsAsync(string query) => RunAsync("Search", async () =>
+    {
+        if (await _navigation.ConfirmLeaveAsync())
+        {
+            _navigation.NavigateToSearch(query);
+        }
+    });
+
     private void Navigate(TreeNodeViewModel? node)
     {
         switch (node)

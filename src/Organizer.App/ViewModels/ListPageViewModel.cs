@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
 using Organizer.Core.Model;
+using Organizer.Core.Search;
 using Organizer.Core.Storage;
 
 namespace Organizer.App.ViewModels;
@@ -243,7 +244,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             return;
         }
 
-        string filter = FilterText.Trim();
+        var filter = new SearchMatcher(SearchQuery.Parse(FilterText));
         List<object> desired = Type == ListType.Tasks ? BuildTaskRows(filter) : BuildFlatRows(filter);
         int shown = desired.Count(r => r is ItemRowVm);
 
@@ -270,9 +271,9 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         StateCache[List.Path] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted);
     }
 
-    private List<object> BuildFlatRows(string filter)
+    private List<object> BuildFlatRows(SearchMatcher filter)
     {
-        IEnumerable<ItemRowVm> rows = _rows.Values.Where(r => r.MatchesFilter(filter));
+        IEnumerable<ItemRowVm> rows = _rows.Values.Where(r => r.Matches(filter));
         if (Type == ListType.Issues && StatusFilterIndex > 0)
         {
             var status = (IssueStatus)(StatusFilterIndex - 1);
@@ -284,7 +285,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         return list.Cast<object>().ToList();
     }
 
-    private List<object> BuildTaskRows(string filter)
+    private List<object> BuildTaskRows(SearchMatcher filter)
     {
         var all = _rows.Values.Cast<TaskRowVm>().ToList();
         var milestones = all.Where(r => r.Model.IsMilestone).ToList();
@@ -303,7 +304,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             }
         }
 
-        bool Visible(TaskRowVm r) => r.MatchesFilter(filter) && !(HideCompleted && r.Model.Done);
+        bool Visible(TaskRowVm r) => r.Matches(filter) && !(HideCompleted && r.Model.Done);
 
         var result = new List<object>(all.Count + 1);
         bool grouped = milestones.Count > 0;

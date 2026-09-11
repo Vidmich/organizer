@@ -345,15 +345,9 @@
                     x:Name="FilterBox"
                     Width="180"
                     VerticalAlignment="Center"
-                    PlaceholderText="Filter by title"
-                    Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
-                    <TextBox.KeyboardAccelerators>
-                        <KeyboardAccelerator
-                            Key="F"
-                            Invoked="FilterAccelerator_Invoked"
-                            Modifiers="Control" />
-                    </TextBox.KeyboardAccelerators>
-                </TextBox>
+                    PlaceholderText="Filter (Ctrl+F)"
+                    Text="{x:Bind ViewModel.FilterText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                    ToolTipService.ToolTip="Words, #id, label:x, is:open / is:done, status:open, priority:high" />
             </StackPanel>
         </Grid>
 

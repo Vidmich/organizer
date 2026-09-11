@@ -281,6 +281,14 @@
                 Invoked="NewProjectAccelerator_Invoked"
                 Modifiers="Control,Shift" />
             <KeyboardAccelerator Key="F5" Invoked="RefreshAccelerator_Invoked" />
+            <KeyboardAccelerator
+                Key="K"
+                Invoked="SearchAccelerator_Invoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="F"
+                Invoked="FindAccelerator_Invoked"
+                Modifiers="Control" />
             <!--  Ctrl+, is added in code: VirtualKey has no member for the comma key.  -->
         </Grid.KeyboardAccelerators>
 
@@ -291,13 +299,17 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!--  Custom title bar: app name + data path. Draggable; caption buttons are native.  -->
-        <Grid x:Name="AppTitleBar" Grid.Row="0">
+        <!--
+            Custom title bar: app name, search box, data path. Draggable except for the search box, which is
+            registered as a pass-through region in code; caption buttons are native.
+        -->
+        <Grid x:Name="AppTitleBar" Grid.Row="0" SizeChanged="AppTitleBar_SizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="LeftPaddingColumn" Width="0" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition x:Name="RightPaddingColumn" Width="0" />
             </Grid.ColumnDefinitions>
             <Image
@@ -313,14 +325,62 @@
                 VerticalAlignment="Center"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 Text="{x:Bind ViewModel.WindowTitle, Mode=OneWay}" />
-            <TextBlock
+            <AutoSuggestBox
+                x:Name="SearchBox"
                 Grid.Column="3"
-                Margin="12,0,12,0"
+                MinWidth="160"
+                MaxWidth="520"
+                Margin="24,0"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center"
+                ItemsSource="{x:Bind Search.Suggestions}"
+                PlaceholderText="Search everywhere (Ctrl+K)"
+                PreviewKeyDown="SearchBox_PreviewKeyDown"
+                QueryIcon="Find"
+                QuerySubmitted="SearchBox_QuerySubmitted"
+                SizeChanged="SearchBox_SizeChanged"
+                TextChanged="SearchBox_TextChanged"
+                UpdateTextOnSelect="False">
+                <AutoSuggestBox.TextBoxStyle>
+                    <Style BasedOn="{StaticResource AutoSuggestBoxTextBoxStyle}" TargetType="TextBox">
+                        <Setter Property="IsSpellCheckEnabled" Value="False" />
+                    </Style>
+                </AutoSuggestBox.TextBoxStyle>
+                <AutoSuggestBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SearchResultVm">
+                        <Grid Padding="0,4" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon
+                                VerticalAlignment="Center"
+                                FontSize="14"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="{x:Bind Glyph}" />
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind Detail}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </AutoSuggestBox.ItemTemplate>
+            </AutoSuggestBox>
+            <TextBlock
+                Grid.Column="4"
+                MaxWidth="360"
+                Margin="0,0,12,0"
                 VerticalAlignment="Center"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Style="{StaticResource CaptionTextBlockStyle}"
                 Text="{x:Bind ViewModel.DataPath, Mode=OneWay}"
-                TextTrimming="CharacterEllipsis" />
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="NoWrap" />
         </Grid>
 
         <!--  Body: tree | splitter | content  -->

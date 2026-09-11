@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,9 +17,9 @@ using Windows.System;
 namespace Organizer.App;
 
 /// <summary>
-/// Main window: custom title bar, tree pane, content frame, InfoBar area and status bar. Keeps
-/// the TreeView selection in sync with <see cref="MainViewModel.SelectedNode"/>, hosts the
-/// keyboard shortcuts and persists its placement.
+/// Main window: custom title bar with the search box, tree pane, content frame, InfoBar area and
+/// status bar. Keeps the TreeView selection in sync with <see cref="MainViewModel.SelectedNode"/>,
+/// hosts the keyboard shortcuts and persists its placement.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -37,6 +38,7 @@ public sealed partial class MainWindow : Window
 
     public MainWindow(
         MainViewModel viewModel,
+        SearchViewModel search,
         ISettingsService settings,
         ThemeService theme,
         DialogService dialogs,
@@ -44,6 +46,7 @@ public sealed partial class MainWindow : Window
         ILogger<MainWindow> logger)
     {
         ViewModel = viewModel;
+        Search = search;
         _settings = settings;
         _theme = theme;
         _dialogs = dialogs;
@@ -91,13 +94,46 @@ public sealed partial class MainWindow : Window
 
     public MainViewModel ViewModel { get; }
 
+    public SearchViewModel Search { get; }
+
     // ----- window lifecycle ---------------------------------------------------------------------
 
     private void OnRootLoaded(object sender, RoutedEventArgs e)
     {
         _dialogs.XamlRoot = Root.XamlRoot;
         UpdateTitleBarInsets();
+        UpdateTitleBarPassthrough();
         RememberPlacement();
+        // Keyboard shortcuts need the focus inside the XAML tree; give it to the tree until the user clicks somewhere.
+        if (FocusManager.GetFocusedElement(Root.XamlRoot) is null)
+        {
+            Tree.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private void AppTitleBar_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleBarPassthrough();
+
+    private void SearchBox_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleBarPassthrough();
+
+    /// <summary>
+    /// The title bar is one drag region; the search box inside it must still get the mouse, so its
+    /// bounds (in physical pixels) are registered as a pass-through region whenever they change.
+    /// </summary>
+    private void UpdateTitleBarPassthrough()
+    {
+        if (!SearchBox.IsLoaded || SearchBox.ActualWidth <= 0)
+        {
+            return;
+        }
+
+        double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
+        Rect bounds = SearchBox.TransformToVisual(null).TransformBounds(new Rect(0, 0, SearchBox.ActualWidth, SearchBox.ActualHeight));
+        var region = new RectInt32(
+            (int)Math.Floor(bounds.X * scale),
+            (int)Math.Floor(bounds.Y * scale),
+            (int)Math.Ceiling(bounds.Width * scale),
+            (int)Math.Ceiling(bounds.Height * scale));
+        InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, [region]);
     }
 
     private void RememberPlacement()
@@ -160,6 +196,7 @@ public sealed partial class MainWindow : Window
         if (args.DidSizeChange)
         {
             UpdateTitleBarInsets();
+            UpdateTitleBarPassthrough();
         }
 
         RememberPlacement();
@@ -414,7 +451,89 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    // ----- search box ---------------------------------------------------------------------------
+
+    private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
+        {
+            Search.TextTyped(sender.Text);
+        }
+    }
+
+    private async void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if (args.ChosenSuggestion is SearchResultVm result)
+        {
+            sender.Text = "";
+            Search.Open(result);
+            return;
+        }
+
+        await Search.SubmitAsync(args.QueryText);
+    }
+
+    private void SearchBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        // Escape with the list closed: clear and hand the focus back to the tree.
+        if (e.Key == VirtualKey.Escape && !SearchBox.IsSuggestionListOpen)
+        {
+            e.Handled = true;
+            SearchBox.Text = "";
+            Search.TextTyped("");
+            Tree.Focus(FocusState.Programmatic);
+        }
+    }
+
+    /// <summary>Puts the caret into the search box with the existing text selected.</summary>
+    public void FocusSearch()
+    {
+        SearchBox.Focus(FocusState.Keyboard);
+        if (FindDescendant<TextBox>(SearchBox) is { } inner)
+        {
+            inner.SelectAll();
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindDescendant<T>(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
     // ----- keyboard -----------------------------------------------------------------------------
+
+    private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        FocusSearch();
+    }
+
+    /// <summary>Ctrl+F: the open page's own filter when it has one (list pages), otherwise the global search.</summary>
+    private void FindAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        if (ContentFrame.Content is IFindTarget target && target.FocusFind())
+        {
+            return;
+        }
+
+        FocusSearch();
+    }
 
     private void NewItemAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {

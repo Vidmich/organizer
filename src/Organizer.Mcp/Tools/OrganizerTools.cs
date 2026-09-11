@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
+using Organizer.Core.Search;
 using Organizer.Core.Storage;
 using Organizer.Mcp.Hosting;
 
@@ -328,17 +329,37 @@ public sealed class OrganizerTools
     // ---------------------------------------------------------------- search
 
     [McpServerTool(Name = "search", Title = "Search", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Finds items whose title, labels, tags or body contain every word of the query (case-insensitive; '#12' matches an id). Results carry a snippet around the first match and are ranked title > labels > body, then newest first.")]
-    public IReadOnlyList<SearchHit> Search(
-        [Description("Words to look for.")] string query,
-        [Description("Restrict to this project.")] string? project = null,
-        [Description("Restrict to lists of this type: issues, tasks or notes.")] string? type = null,
+    [Description("Finds items whose title, labels, tags or body contain every word of the query (case-insensitive; \"quoted words\" form one term; '#12' matches an id). " +
+                 "The query may carry filters: project:name, type:issues|tasks|notes, status:open|in-progress|resolved|closed, priority:low|medium|high|critical, label:name, is:open|done. " +
+                 "Hits are ranked title > labels > body, then newest first, and carry a snippet of the body around the first match.")]
+    public IReadOnlyList<SearchHitInfo> Search(
+        [Description("Words to look for, optionally with filters such as 'status:open type:issues crash'.")] string query,
+        [Description("Restrict to this project (same as a project: filter in the query).")] string? project = null,
+        [Description("Restrict to lists of this type: issues, tasks or notes (same as a type: filter in the query).")] string? type = null,
         [Description("Maximum number of hits (default 25).")] int? limit = null)
     {
         IOrganizerRepository repository = Repository();
+        SearchQuery parsed = SearchQuery.Parse(Require(query, "query"));
         Project? scope = project is null ? null : ProjectOf(repository, project);
         ListType? listType = type is null ? null : ParseEnum<ListType>(type, "type");
-        return SimpleSearch.Run(repository, Require(query, "query"), scope, listType, limit is > 0 ? limit.Value : DefaultSearchLimit);
+        if (parsed.Project is { } named && scope is null)
+        {
+            scope = ProjectOf(repository, named);
+        }
+
+        SearchQuery effective = parsed with
+        {
+            Project = scope?.Name ?? parsed.Project,
+            Type = listType ?? parsed.Type,
+            Limit = limit is > 0 ? limit.Value : DefaultSearchLimit,
+        };
+        if (effective.IsEmpty)
+        {
+            throw new McpException("Parameter 'query' is required.");
+        }
+
+        ISearchService search = _repositories.Search ?? throw new McpException("No data folder is open.");
+        return search.Search(effective).Select(SearchHitInfo.From).ToArray();
     }
 
     // ---------------------------------------------------------------- lookup

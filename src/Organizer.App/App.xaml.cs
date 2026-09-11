@@ -121,6 +121,7 @@ public partial class App : Application
 
         // Windows / view models
         services.AddSingleton<MainViewModel>();
+        services.AddSingleton<SearchViewModel>();
         services.AddSingleton<MainWindow>();
 
         // MCP: the server reads the open workspace; the controller starts/stops it as the settings say.

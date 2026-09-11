@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
+using Organizer.App.Services;
 using Organizer.App.ViewModels;
 using Organizer.Core.Model;
 using Windows.System;
@@ -15,7 +16,7 @@ namespace Organizer.App.Views;
 /// Shows the items of one list. Navigated to with the <see cref="ItemList"/> as parameter; the
 /// <see cref="ListPageViewModel"/> lives as long as the page is on screen.
 /// </summary>
-public sealed partial class ListPage : Page
+public sealed partial class ListPage : Page, IFindTarget
 {
     private ListPageViewModel? _viewModel;
 
@@ -111,11 +112,12 @@ public sealed partial class ListPage : Page
         }
     }
 
-    private void FilterAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    /// <summary>Ctrl+F while a list is shown filters that list (the window sends it here).</summary>
+    public bool FocusFind()
     {
-        args.Handled = true;
         FilterBox.Focus(FocusState.Keyboard);
         FilterBox.SelectAll();
+        return true;
     }
 
     private void OnRowFocusRequested(object? sender, ItemRowVm row)

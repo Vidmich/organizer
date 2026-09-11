@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using Organizer.Core.Model;
+using Organizer.Core.Search;
 
 namespace Organizer.App.ViewModels;
 
@@ -97,14 +98,8 @@ public abstract partial class ItemRowVm : ObservableObject
         _ = Owner.SaveRowAsync(this, what);
     }
 
-    public bool MatchesFilter(string filter) =>
-        filter.Length == 0
-        || Model.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase)
-        || IdText.Contains(filter, StringComparison.Ordinal)
-        || Model.Tags.Any(t => t.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
-        || MatchesFilterCore(filter);
-
-    protected virtual bool MatchesFilterCore(string filter) => false;
+    /// <summary>Whether the row passes the quick filter (same syntax as the global search: terms, <c>#id</c>, <c>label:</c>, <c>is:</c>, ...).</summary>
+    public bool Matches(SearchMatcher filter) => filter.IsMatch(Model);
 
     public override string ToString() => $"#{Id} {Title}";
 }
@@ -172,9 +167,6 @@ public sealed partial class IssueRowVm : ItemRowVm
         IsClosed = Model.IsClosed;
         OnPropertyChanged(nameof(Labels));
     }
-
-    protected override bool MatchesFilterCore(string filter) =>
-        Model.Labels.Any(l => l.Contains(filter, StringComparison.CurrentCultureIgnoreCase));
 }
 
 /// <summary>Row of a Tasks list: a task or a milestone (group header with progress).</summary>
@@ -294,9 +286,6 @@ public sealed partial class NoteRowVm : ItemRowVm
         Preview = MakePreview(Model.Body, Model.Title);
         HasPreview = Preview.Length > 0;
     }
-
-    protected override bool MatchesFilterCore(string filter) =>
-        Model.Body.Contains(filter, StringComparison.CurrentCultureIgnoreCase);
 
     /// <summary>
     /// First <see cref="PreviewLength"/> characters of the body as plain text: a leading heading that
