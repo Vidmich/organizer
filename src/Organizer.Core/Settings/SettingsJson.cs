@@ -30,7 +30,7 @@ internal sealed class SettingsDocument
 
     public string? LastSelectedPath { get; set; }
 
-    public List<string?>? ExpandedPaths { get; set; }
+    public List<string?>? CollapsedPaths { get; set; }
 }
 
 /// <summary>Source-generated serializer: indented, camelCase, enums as names, comments and trailing commas tolerated.</summary>

@@ -35,7 +35,7 @@ public sealed partial class MainViewModel : ObservableObject
     private CancellationTokenSource? _treePersistCts;
     private CancellationTokenSource? _placementPersistCts;
     private WindowPlacement? _pendingPlacement;
-    private HashSet<string>? _pendingExpanded;
+    private HashSet<string>? _pendingCollapsed;
     private string? _pendingSelection;
     private bool _suspendPersist;
     private bool _initialized;
@@ -107,7 +107,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         _initialized = true;
         AppSettings s = _settings.Current;
-        _pendingExpanded = new HashSet<string>(s.ExpandedPaths, StringComparer.Ordinal);
+        _pendingCollapsed = new HashSet<string>(s.CollapsedPaths, StringComparer.Ordinal);
         _pendingSelection = s.LastSelectedPath;
         UpdateMcpStatus(_mcp.Status);
 
@@ -184,7 +184,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (e.Contains(nameof(AppSettings.DataPath)) && !PathGuard.PathComparer.Equals(_workspace.DataPath, e.Current.DataPath))
         {
             _pendingSelection = null;
-            _pendingExpanded = null;
+            _pendingCollapsed = null;
             await OpenWorkspaceAsync(e.Current.DataPath);
         }
     });
@@ -197,9 +197,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RebuildTree()
     {
-        HashSet<string> expanded = _pendingExpanded ?? CurrentExpandedPaths();
+        HashSet<string> collapsed = _pendingCollapsed ?? CurrentCollapsedPaths();
         string? selectedPath = _pendingSelection ?? SelectedNode?.Path;
-        _pendingExpanded = null;
+        _pendingCollapsed = null;
         _pendingSelection = null;
 
         // Replacing the nodes makes the TreeView drop its selection; that must not navigate away
@@ -216,10 +216,10 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     var node = new ProjectNodeVm(this, project);
                     node.Rebuild();
-                    node.IsExpanded = expanded.Count == 0 || expanded.Contains(node.Path);
+                    node.IsExpanded = !collapsed.Contains(node.Path);
                     foreach (TreeNodeViewModel list in node.Children)
                     {
-                        list.IsExpanded = expanded.Contains(list.Path);
+                        list.IsExpanded = !collapsed.Contains(list.Path);
                     }
 
                     Nodes.Add(node);
@@ -241,7 +241,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (loaded)
         {
             ReselectQuietly(selectedPath is null ? null : FindNode(selectedPath));
-            _ = ReapplyExpansionAsync(expanded);
+            _ = ReapplyExpansionAsync(collapsed);
         }
         else
         {
@@ -252,9 +252,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>
     /// The TreeView recycles its containers, and a recycled container pushes its collapsed state
     /// into the new node through the two-way binding. Expand the nodes again once the containers
-    /// exist, then make sure the selection is shown.
+    /// exist (all but the ones in <paramref name="collapsed"/>), then make sure the selection is shown.
     /// </summary>
-    private async Task ReapplyExpansionAsync(HashSet<string> expanded)
+    private async Task ReapplyExpansionAsync(HashSet<string> collapsed)
     {
         await Task.Delay(150);
         _suspendPersist = true;
@@ -262,14 +262,14 @@ public sealed partial class MainViewModel : ObservableObject
         {
             foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
             {
-                if ((expanded.Count == 0 || expanded.Contains(project.Path)) && !project.IsExpanded)
+                if (!collapsed.Contains(project.Path) && !project.IsExpanded)
                 {
                     project.IsExpanded = true;
                 }
 
                 foreach (TreeNodeViewModel list in project.Children)
                 {
-                    if (expanded.Contains(list.Path) && !list.IsExpanded)
+                    if (!collapsed.Contains(list.Path) && !list.IsExpanded)
                     {
                         list.IsExpanded = true;
                     }
@@ -297,7 +297,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         (string? selectedPath, bool concerned) = SelectionUnder(node);
-        HashSet<string> expanded = CurrentExpandedPaths();
+        HashSet<string> collapsed = CurrentCollapsedPaths();
         _suspendPersist = true;
         _suppressNavigation = true;
         try
@@ -313,7 +313,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         ReselectAfterRebuild(selectedPath, concerned);
-        _ = ReapplyExpansionAsync(expanded);
+        _ = ReapplyExpansionAsync(collapsed);
     }
 
     private void RebuildList(ItemList list)
@@ -389,12 +389,27 @@ public sealed partial class MainViewModel : ObservableObject
             node = new ProjectNodeVm(this, project);
             node.Rebuild();
             InsertSorted(Nodes, node, TreeOrder.Projects);
+            _ = SettleExpansionAsync(node, expanded: true);
         }
 
         return node;
     }
 
-    private ListNodeVm? EnsureListNode(ItemList list)
+    /// <summary>
+    /// Sets the expansion of a node that was just inserted. New project and list nodes start open
+    /// (see <see cref="AppSettings.CollapsedPaths"/>), but setting that once is not enough: the
+    /// container the TreeView realizes afterwards pushes its own (collapsed) state through the
+    /// two-way binding, so the value is applied again once that has happened.
+    /// </summary>
+    private static async Task SettleExpansionAsync(TreeNodeViewModel node, bool expanded)
+    {
+        node.IsExpanded = expanded;
+        await Task.Delay(150);
+        node.IsExpanded = expanded;
+    }
+
+    /// <summary>Finds the node of <paramref name="list"/>, creating it (open unless <paramref name="expanded"/> says otherwise) when it is missing.</summary>
+    private ListNodeVm? EnsureListNode(ItemList list, bool expanded = true)
     {
         ProjectNodeVm? project = FindProjectNode(list.Project);
         if (project is null)
@@ -408,6 +423,7 @@ public sealed partial class MainViewModel : ObservableObject
             node = new ListNodeVm(this, project, list);
             node.Rebuild();
             InsertSorted(project.Children, node, TreeOrder.Lists);
+            _ = SettleExpansionAsync(node, expanded);
         }
 
         return node;
@@ -768,20 +784,19 @@ public sealed partial class MainViewModel : ObservableObject
 
         int? selectedId = SelectedNode is ItemNodeVm { List: { } selectedList } item && ReferenceEquals(selectedList, old) ? item.Model.Id : null;
         bool listSelected = SelectedNode is not null && ReferenceEquals(SelectedNode, old);
-        bool expanded = old?.IsExpanded ?? false;
+        bool expanded = old?.IsExpanded ?? true;
 
         _suppressNavigation = true;
         _suspendPersist = true;
         try
         {
             RemoveNode(old);
-            ListNodeVm? node = EnsureListNode(list);
+            ListNodeVm? node = EnsureListNode(list, expanded);
             if (node is null)
             {
                 return;
             }
 
-            node.IsExpanded = expanded;
             node.Project.IsExpanded = true;
             if (listSelected)
             {
@@ -1041,7 +1056,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         IOrganizerRepository repo = RequireRepository();
         ItemList list = await repo.CreateListAsync(project.Model, repo.NextListName(project.Model, type), type);
-        ListNodeVm? node = EnsureListNode(list);
+        ListNodeVm? node = EnsureListNode(list); // open, so the "+ New item" row shows right away
         project.IsExpanded = true;
         SelectNode(node);
     });
@@ -1445,26 +1460,27 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private HashSet<string> CurrentExpandedPaths()
+    /// <summary>The project and list nodes that are collapsed; everything else is open (the default).</summary>
+    private HashSet<string> CurrentCollapsedPaths()
     {
-        var expanded = new HashSet<string>(StringComparer.Ordinal);
+        var collapsed = new HashSet<string>(StringComparer.Ordinal);
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
         {
-            if (project.IsExpanded)
+            if (!project.IsExpanded)
             {
-                expanded.Add(project.Path);
+                collapsed.Add(project.Path);
             }
 
             foreach (TreeNodeViewModel list in project.Children)
             {
-                if (list.IsExpanded)
+                if (!list.IsExpanded)
                 {
-                    expanded.Add(list.Path);
+                    collapsed.Add(list.Path);
                 }
             }
         }
 
-        return expanded;
+        return collapsed;
     }
 
     private void SchedulePersistTreeState()
@@ -1512,9 +1528,9 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         string? selected = SelectedNode?.Path;
-        string[] expanded = CurrentExpandedPaths().OrderBy(p => p, StringComparer.Ordinal).ToArray();
+        string[] collapsed = CurrentCollapsedPaths().OrderBy(p => p, StringComparer.Ordinal).ToArray();
         AppSettings current = _settings.Current;
-        if (selected == current.LastSelectedPath && expanded.SequenceEqual(current.ExpandedPaths, StringComparer.Ordinal))
+        if (selected == current.LastSelectedPath && collapsed.SequenceEqual(current.CollapsedPaths, StringComparer.Ordinal))
         {
             return;
         }
@@ -1524,7 +1540,7 @@ public sealed partial class MainViewModel : ObservableObject
             await _settings.UpdateAsync(s =>
             {
                 s.LastSelectedPath = selected;
-                s.ExpandedPaths = expanded;
+                s.CollapsedPaths = collapsed;
             });
         }
         catch (Exception ex)

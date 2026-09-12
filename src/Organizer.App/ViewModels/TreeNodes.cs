@@ -71,16 +71,16 @@ public sealed partial class ProjectNodeVm : TreeNodeViewModel
         base.Refresh();
     }
 
-    /// <summary>Rebuilds the list nodes from the model, keeping expansion state of lists that still exist.</summary>
+    /// <summary>Rebuilds the list nodes from the model, keeping the collapsed state of lists that still exist; new lists start open.</summary>
     public void Rebuild()
     {
-        var expanded = Children.Where(c => c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+        var collapsed = Children.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
         Children.Clear();
         foreach (ItemList list in Model.Lists.OrderBy(l => l.Order).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var node = new ListNodeVm(Owner, this, list);
             node.Rebuild();
-            node.IsExpanded = expanded.Contains(node.Path);
+            node.IsExpanded = !collapsed.Contains(node.Path);
             Children.Add(node);
         }
     }

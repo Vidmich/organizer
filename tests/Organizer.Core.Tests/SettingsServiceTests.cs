@@ -44,7 +44,7 @@ public sealed class SettingsServiceTests : IDisposable
         s.SpellCheck.Should().BeTrue();
         s.Window.Should().BeNull();
         s.LastSelectedPath.Should().BeNull();
-        s.ExpandedPaths.Should().BeEmpty();
+        s.CollapsedPaths.Should().BeEmpty();
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed class SettingsServiceTests : IDisposable
             writer.Current.SpellCheck = false;
             writer.Current.Window = window;
             writer.Current.LastSelectedPath = "Work/Issues/12";
-            writer.Current.ExpandedPaths = ["Work", "Work/Issues"];
+            writer.Current.CollapsedPaths = ["Work", "Work/Issues"];
             await writer.SaveAsync();
         }
 
@@ -106,18 +106,31 @@ public sealed class SettingsServiceTests : IDisposable
         s.SpellCheck.Should().BeFalse();
         s.Window.Should().Be(window);
         s.LastSelectedPath.Should().Be("Work/Issues/12");
-        s.ExpandedPaths.Should().Equal("Work", "Work/Issues");
+        s.CollapsedPaths.Should().Equal("Work", "Work/Issues");
     }
 
     [Fact]
-    public async Task Expanded_paths_drop_blank_and_duplicate_entries()
+    public async Task Collapsed_paths_drop_blank_and_duplicate_entries()
     {
-        WriteSettings("{ \"expandedPaths\": [\"Work\", \"\", null, \"Work\", \" \", \"Work/Issues\"] }");
+        WriteSettings("{ \"collapsedPaths\": [\"Work\", \"\", null, \"Work\", \" \", \"Work/Issues\"] }");
         using var service = NewService();
 
         await service.LoadAsync();
 
-        service.Current.ExpandedPaths.Should().Equal("Work", "Work/Issues");
+        service.Current.CollapsedPaths.Should().Equal("Work", "Work/Issues");
+        _log.Warnings.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Legacy_expanded_paths_are_ignored()
+    {
+        // Older versions stored the expanded nodes; now everything is open unless collapsed.
+        WriteSettings("{ \"expandedPaths\": [\"Work\", \"Work/Issues\"] }");
+        using var service = NewService();
+
+        await service.LoadAsync();
+
+        service.Current.CollapsedPaths.Should().BeEmpty();
         _log.Warnings.Should().BeEmpty();
     }
 
