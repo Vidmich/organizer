@@ -235,13 +235,22 @@ public sealed partial class MainViewModel
         }
 
         string what = Describe(items);
+        bool tasks = items.All(i => i is TaskItem { IsMilestone: false });
         switch (target)
         {
             case ListNodeVm l when !ReferenceEquals(l.Model, source):
                 return new DropPlan($"Move {what} to {l.Model}", () => DropItemsAsync(items, l.Model));
 
+            case ListNodeVm when tasks && items.Any(i => ((TaskItem)i).ParentId is not null):
+                return new DropPlan($"Move {what} to Unscheduled", () => AssignMilestoneAsync(items, null));
+
             case NewItemNodeVm n when !ReferenceEquals(n.List.Model, source):
                 return new DropPlan($"Move {what} to {n.List.Model}", () => DropItemsAsync(items, n.List.Model));
+
+            case ItemNodeVm { IsMilestone: true } m when tasks && ReferenceEquals(m.List.Model, source):
+                return items.All(i => ((TaskItem)i).ParentId == m.Model.Id)
+                    ? DropPlan.Refused($"Already in '{m.Name}'")
+                    : new DropPlan($"Move {what} to milestone '{m.Name}'", () => AssignMilestoneAsync(items, (TaskItem)m.Model));
 
             case ItemNodeVm n when !payload.Contains(n.Model):
                 return ReferenceEquals(n.List.Model, source)
@@ -255,6 +264,35 @@ public sealed partial class MainViewModel
                 return null;
         }
     }
+
+    /// <summary>Assigns tasks to <paramref name="milestone"/> (null = unscheduled); the tree follows the ItemChanged events.</summary>
+    public Task AssignMilestoneAsync(IReadOnlyList<Item> items, TaskItem? milestone) => RunAsync("Set milestone", async () =>
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        IOrganizerRepository repo = RequireRepository();
+        var changed = new List<(TaskItem Task, int? Previous)>();
+        foreach (TaskItem task in items.OfType<TaskItem>().Where(t => !t.IsMilestone && t.ParentId != milestone?.Id))
+        {
+            changed.Add((task, task.ParentId));
+            task.ParentId = milestone?.Id;
+            await repo.SaveItemAsync(task);
+        }
+
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        string what = Describe(changed.Select(c => (Item)c.Task).ToList());
+        RecordUndo($"milestone change of {what}", async () =>
+        {
+            foreach ((TaskItem task, int? previous) in changed)
+            {
+                task.ParentId = previous;
+                await repo.SaveItemAsync(task);
+            }
+        });
+    });
 
     // ----- helpers -------------------------------------------------------------------------------
 

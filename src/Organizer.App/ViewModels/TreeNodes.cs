@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Organizer.App.Services;
 using Organizer.Core.Model;
@@ -39,6 +40,18 @@ public static class TreeOrder
         int byOrder = x.Model.Order.CompareTo(y.Model.Order);
         return byOrder != 0 ? byOrder : x.Model.Id.CompareTo(y.Model.Id);
     };
+
+    /// <summary>Inserts <paramref name="node"/> after every sibling that sorts before or equal to it.</summary>
+    public static void Insert(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
+    {
+        int index = 0;
+        while (index < siblings.Count && order(siblings[index], node) <= 0)
+        {
+            index++;
+        }
+
+        siblings.Insert(index, node);
+    }
 }
 
 public sealed partial class ProjectNodeVm : TreeNodeViewModel
@@ -120,8 +133,14 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// <summary>Singular noun for the list's items ("issue", "task", "note").</summary>
     public string Noun => MainViewModel.NounOf(Model.Type);
 
-    /// <summary>Number of item nodes (the placeholder does not count).</summary>
-    public int ItemCount => Children.Count(c => c is ItemNodeVm);
+    /// <summary>Number of item nodes, tasks under milestones included (the placeholder does not count).</summary>
+    public int ItemCount => Items.Count();
+
+    /// <summary>Every item node of the list, at the list level or under a milestone.</summary>
+    public IEnumerable<ItemNodeVm> Items => Descendants().OfType<ItemNodeVm>();
+
+    /// <summary>The milestone nodes (always at the list level; they hold their tasks).</summary>
+    public IEnumerable<ItemNodeVm> Milestones => Children.OfType<ItemNodeVm>().Where(n => n.IsMilestone);
 
     /// <summary>
     /// Re-reads name and glyph and keeps the "+ New item" placeholder in step with the item
@@ -135,17 +154,37 @@ public sealed class ListNodeVm : TreeNodeViewModel
         base.Refresh();
     }
 
-    /// <summary>Rebuilds the item nodes from the model.</summary>
+    /// <summary>
+    /// Rebuilds the item nodes from the model: milestones and unassigned items at the list level,
+    /// tasks under their milestone (a parent that is not a milestone here counts as unassigned).
+    /// Milestones that were collapsed stay collapsed; new ones start open.
+    /// </summary>
     public void Rebuild()
     {
+        var collapsed = Milestones.Where(m => !m.IsExpanded).Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
         Children.Clear();
-        foreach (Item item in Model.Items.OrderBy(i => i.Order).ThenBy(i => i.Id))
+        List<Item> ordered = Model.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList();
+        foreach (Item item in ordered.Where(i => i is not TaskItem { IsMilestone: false, ParentId: not null }))
         {
-            Children.Add(new ItemNodeVm(Owner, this, item));
+            var node = new ItemNodeVm(Owner, this, this, item);
+            node.IsExpanded = !collapsed.Contains(node.Path);
+            Children.Add(node);
+        }
+
+        foreach (Item item in ordered.Where(i => i is TaskItem { IsMilestone: false, ParentId: not null }))
+        {
+            TreeNodeViewModel parent = ParentFor(item);
+            TreeOrder.Insert(parent.Children, new ItemNodeVm(Owner, this, parent, item), TreeOrder.Items);
         }
 
         Refresh();
     }
+
+    /// <summary>The node <paramref name="item"/> belongs under: its milestone, or the list itself.</summary>
+    public TreeNodeViewModel ParentFor(Item item) =>
+        item is TaskItem { IsMilestone: false, ParentId: { } parentId } && FindMilestone(parentId) is { } milestone ? milestone : this;
+
+    public ItemNodeVm? FindMilestone(int id) => Milestones.FirstOrDefault(m => m.Model.Id == id);
 
     /// <summary>Shows a <see cref="NewItemNodeVm"/> as the only child while the list has no items.</summary>
     private void SyncPlaceholder()
@@ -171,10 +210,10 @@ public sealed class ListNodeVm : TreeNodeViewModel
     }
 
     public ItemNodeVm? FindItem(Item item) =>
-        Children.OfType<ItemNodeVm>().FirstOrDefault(n => ReferenceEquals(n.Model, item))
+        Items.FirstOrDefault(n => ReferenceEquals(n.Model, item))
         ?? FindItem(item.Id);
 
-    public ItemNodeVm? FindItem(int id) => Children.OfType<ItemNodeVm>().FirstOrDefault(n => n.Model.Id == id);
+    public ItemNodeVm? FindItem(int id) => Items.FirstOrDefault(n => n.Model.Id == id);
 }
 
 /// <summary>
@@ -213,15 +252,20 @@ public sealed class NewItemNodeVm : TreeNodeViewModel
     }
 }
 
+/// <summary>
+/// An item row. A milestone is a parent node holding its tasks (<see cref="IsMilestone"/>); every
+/// other item is a leaf. <see cref="List"/> is the item's list whether the node hangs off the list
+/// or off a milestone.
+/// </summary>
 public sealed class ItemNodeVm : TreeNodeViewModel
 {
     private Item _model;
 
-    public ItemNodeVm(MainViewModel owner, ListNodeVm parent, Item model)
+    public ItemNodeVm(MainViewModel owner, ListNodeVm list, TreeNodeViewModel parent, Item model)
         : base(owner, parent)
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
-        List = parent;
+        List = list ?? throw new ArgumentNullException(nameof(list));
         Refresh();
     }
 
@@ -239,6 +283,9 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     public ListNodeVm List { get; }
 
     public override TreeNodeKind Kind => TreeNodeKind.Item;
+
+    /// <summary>True for a milestone task: the node can hold the tasks assigned to it.</summary>
+    public bool IsMilestone => Model is TaskItem { IsMilestone: true };
 
     public override string Path => $"{List.Path}/{Model.Id}";
 

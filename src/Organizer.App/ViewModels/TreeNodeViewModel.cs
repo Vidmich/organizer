@@ -43,7 +43,8 @@ public abstract partial class TreeNodeViewModel : ObservableObject
 
     public MainViewModel Owner { get; }
 
-    public TreeNodeViewModel? Parent { get; }
+    /// <summary>The parent node; changed by <see cref="MainViewModel"/> when a task moves into or out of a milestone.</summary>
+    public TreeNodeViewModel? Parent { get; internal set; }
 
     public ObservableCollection<TreeNodeViewModel> Children { get; } = [];
 

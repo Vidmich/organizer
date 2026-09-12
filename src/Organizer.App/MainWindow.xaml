@@ -176,8 +176,13 @@
                 </TreeViewItem>
             </DataTemplate>
 
+            <!--  Items; a milestone holds its tasks as children (ItemNodeVm.IsMilestone).  -->
             <DataTemplate x:Key="ItemTemplate" x:DataType="vm:ItemNodeVm">
-                <TreeViewItem Loaded="TreeItem_Loaded" ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                <TreeViewItem
+                    IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                    ItemsSource="{x:Bind Children}"
+                    Loaded="TreeItem_Loaded"
+                    ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
                     <TreeViewItem.ContextFlyout>
                         <MenuFlyout Opening="ItemMenu_Opening">
                             <MenuFlyoutItem

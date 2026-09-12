@@ -216,14 +216,10 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     var node = new ProjectNodeVm(this, project);
                     node.Rebuild();
-                    node.IsExpanded = !collapsed.Contains(node.Path);
-                    foreach (TreeNodeViewModel list in node.Children)
-                    {
-                        list.IsExpanded = !collapsed.Contains(list.Path);
-                    }
-
                     Nodes.Add(node);
                 }
+
+                ApplyExpansion(collapsed);
             }
             else
             {
@@ -260,21 +256,7 @@ public sealed partial class MainViewModel : ObservableObject
         _suspendPersist = true;
         try
         {
-            foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
-            {
-                if (!collapsed.Contains(project.Path) && !project.IsExpanded)
-                {
-                    project.IsExpanded = true;
-                }
-
-                foreach (TreeNodeViewModel list in project.Children)
-                {
-                    if (!collapsed.Contains(list.Path) && !list.IsExpanded)
-                    {
-                        list.IsExpanded = true;
-                    }
-                }
-            }
+            ApplyExpansion(collapsed);
         }
         finally
         {
@@ -284,6 +266,32 @@ public sealed partial class MainViewModel : ObservableObject
         if (SelectedNode is not null)
         {
             SelectionRequested?.Invoke(this, SelectedNode);
+        }
+    }
+
+    /// <summary>Opens every project, list and milestone node except the ones in <paramref name="collapsed"/>.</summary>
+    private void ApplyExpansion(HashSet<string> collapsed)
+    {
+        foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
+        {
+            Expand(project);
+            foreach (ListNodeVm list in project.Children.OfType<ListNodeVm>())
+            {
+                Expand(list);
+                foreach (ItemNodeVm milestone in list.Milestones)
+                {
+                    Expand(milestone);
+                }
+            }
+        }
+
+        void Expand(TreeNodeViewModel node)
+        {
+            bool expanded = !collapsed.Contains(node.Path);
+            if (node.IsExpanded != expanded)
+            {
+                node.IsExpanded = expanded;
+            }
         }
     }
 
@@ -326,6 +334,8 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         (string? selectedPath, bool concerned) = SelectionUnder(node);
+        HashSet<string> collapsed = CurrentCollapsedPaths();
+        _suspendPersist = true;
         _suppressNavigation = true;
         try
         {
@@ -335,10 +345,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
         finally
         {
+            _suspendPersist = false;
             _suppressNavigation = false;
         }
 
         ReselectAfterRebuild(selectedPath, concerned);
+        _ = ReapplyExpansionAsync(collapsed);
     }
 
     /// <summary>The selected node's path and whether it is <paramref name="node"/> or one of its descendants.</summary>
@@ -438,10 +450,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         ItemNodeVm? node = listNode.FindItem(item);
+        TreeNodeViewModel parent = listNode.ParentFor(item);
         if (node is null)
         {
-            node = new ItemNodeVm(this, listNode, item);
-            InsertSorted(listNode.Children, node, TreeOrder.Items);
+            node = new ItemNodeVm(this, listNode, parent, item);
+            InsertSorted(parent.Children, node, TreeOrder.Items);
+            ShowNewChild(parent);
         }
         else
         {
@@ -454,11 +468,83 @@ public sealed partial class MainViewModel : ObservableObject
                 node.Refresh();
             }
 
-            Resort(listNode.Children, node, TreeOrder.Items);
+            if (ReferenceEquals(node.Parent, parent))
+            {
+                Resort(parent.Children, node, TreeOrder.Items);
+            }
+            else
+            {
+                Reparent(node, parent); // the task was assigned to another milestone (or none)
+            }
+        }
+
+        // A milestone adopts the tasks already pointing at it (a task saved before its milestone
+        // arrived, or an item that just became a milestone); one that stopped being a milestone
+        // lets its tasks go back to the list level.
+        if (node.IsMilestone)
+        {
+            int id = node.Model.Id;
+            foreach (ItemNodeVm task in listNode.Children.OfType<ItemNodeVm>().Where(t => t.Model is TaskItem { IsMilestone: false, ParentId: { } p } && p == id).ToList())
+            {
+                Reparent(task, node);
+            }
+        }
+        else if (node.Children.Count > 0)
+        {
+            foreach (TreeNodeViewModel task in node.Children.ToList())
+            {
+                Reparent(task, listNode);
+            }
         }
 
         listNode.Refresh();
         return node;
+    }
+
+    /// <summary>
+    /// Moves <paramref name="node"/> under <paramref name="parent"/> (a milestone or the list) as
+    /// remove + insert, keeping a selection on it or below it without navigating (as in
+    /// <see cref="MoveSibling"/>).
+    /// </summary>
+    private void Reparent(TreeNodeViewModel node, TreeNodeViewModel parent)
+    {
+        TreeNodeViewModel? selected = SelectedNode;
+        bool concerned = selected is not null && (ReferenceEquals(selected, node) || node.IsAncestorOf(selected));
+        _suppressNavigation = true;
+        try
+        {
+            node.Parent?.Children.Remove(node);
+            node.Parent = parent;
+            InsertSorted(parent.Children, node, TreeOrder.Items);
+            ShowNewChild(parent);
+            if (concerned)
+            {
+                SelectNode(selected);
+            }
+        }
+        finally
+        {
+            _suppressNavigation = false;
+        }
+    }
+
+    /// <summary>A milestone that just received a task is opened so the task is visible; lists are left as they are.</summary>
+    private static void ShowNewChild(TreeNodeViewModel parent)
+    {
+        if (parent is ItemNodeVm { IsExpanded: false } milestone)
+        {
+            _ = SettleExpansionAsync(milestone, expanded: true);
+        }
+    }
+
+    /// <summary>Sorts a list's items at every level (the list's children and each milestone's).</summary>
+    private void SortItems(ListNodeVm list)
+    {
+        SortAll(list.Children, TreeOrder.Items);
+        foreach (ItemNodeVm milestone in list.Milestones)
+        {
+            SortAll(milestone.Children, TreeOrder.Items);
+        }
     }
 
     /// <summary>
@@ -471,6 +557,15 @@ public sealed partial class MainViewModel : ObservableObject
         if (node is null)
         {
             return;
+        }
+
+        if (node is ItemNodeVm { Children.Count: > 0 } milestone)
+        {
+            // Deleting a milestone leaves its tasks in the list (as unscheduled, see the list page).
+            foreach (TreeNodeViewModel task in milestone.Children.ToList())
+            {
+                Reparent(task, milestone.List);
+            }
         }
 
         if (SelectedNode is not null && (ReferenceEquals(SelectedNode, node) || node.IsAncestorOf(SelectedNode)))
@@ -530,16 +625,8 @@ public sealed partial class MainViewModel : ObservableObject
         return int.TryParse(parts[2], out int id) ? list.FindItem(id) : null;
     }
 
-    private static void InsertSorted(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
-    {
-        int index = 0;
-        while (index < siblings.Count && order(siblings[index], node) <= 0)
-        {
-            index++;
-        }
-
-        siblings.Insert(index, node);
-    }
+    private static void InsertSorted(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order) =>
+        TreeOrder.Insert(siblings, node, order);
 
     private void Resort(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
     {
@@ -735,7 +822,7 @@ public sealed partial class MainViewModel : ObservableObject
             case ChangeKind.ItemsReordered:
                 if (FindListNode(e.List!) is { } reordered)
                 {
-                    SortAll(reordered.Children, TreeOrder.Items);
+                    SortItems(reordered);
                 }
 
                 break;
@@ -1065,14 +1152,22 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task NewItem(TreeNodeViewModel? node) => RunAsync("Create item", async () =>
     {
-        ListNodeVm? list = ListOf(node ?? SelectedNode);
+        node ??= SelectedNode;
+        ListNodeVm? list = ListOf(node);
         if (list is null)
         {
             ShowMessage(InfoBarSeverity.Informational, "Select a list first", "New items are created in the selected list.");
             return;
         }
 
-        await StartDraftAsync(list.Model, Item.CreateFor(list.Model.Type));
+        Item template = Item.CreateFor(list.Model.Type);
+        if (template is TaskItem task && node is ItemNodeVm { Model: TaskItem selected })
+        {
+            // Like the list page: a new task starts in the selected milestone, or the selected task's.
+            task.ParentId = selected.IsMilestone ? selected.Id : list.FindMilestone(selected.ParentId ?? 0)?.Model.Id;
+        }
+
+        await StartDraftAsync(list.Model, template);
     });
 
     /// <summary>
@@ -1166,6 +1261,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             ProjectNodeVm p => ($"Delete project '{p.Name}'?", $"The project and its {Plural(p.Children.Count, "list")} will be moved to the Recycle Bin."),
             ListNodeVm l => ($"Delete list '{l.Name}'?", $"The list and its {Plural(l.ItemCount, "item")} will be moved to the Recycle Bin."),
+            ItemNodeVm { IsMilestone: true, Children.Count: > 0 } m => ($"Delete milestone '{m.Name}'?", $"The file will be moved to the Recycle Bin; its {Plural(m.Children.Count, "task")} become unscheduled."),
             _ => ($"Delete '{node.Name}'?", "The file will be moved to the Recycle Bin."),
         };
 
@@ -1454,13 +1550,16 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Called by nodes when they expand or collapse.</summary>
     public void OnNodeExpansionChanged(TreeNodeViewModel node)
     {
-        if (node.Kind != TreeNodeKind.Item)
+        if (node.Kind != TreeNodeKind.Item || node is ItemNodeVm { IsMilestone: true })
         {
             SchedulePersistTreeState();
         }
     }
 
-    /// <summary>The project and list nodes that are collapsed; everything else is open (the default).</summary>
+    /// <summary>
+    /// The project, list and milestone nodes that are collapsed; everything else is open (the
+    /// default). A milestone without tasks has nothing to collapse and is not recorded.
+    /// </summary>
     private HashSet<string> CurrentCollapsedPaths()
     {
         var collapsed = new HashSet<string>(StringComparer.Ordinal);
@@ -1471,11 +1570,19 @@ public sealed partial class MainViewModel : ObservableObject
                 collapsed.Add(project.Path);
             }
 
-            foreach (TreeNodeViewModel list in project.Children)
+            foreach (ListNodeVm list in project.Children.OfType<ListNodeVm>())
             {
                 if (!list.IsExpanded)
                 {
                     collapsed.Add(list.Path);
+                }
+
+                foreach (ItemNodeVm milestone in list.Milestones)
+                {
+                    if (!milestone.IsExpanded && milestone.Children.Count > 0)
+                    {
+                        collapsed.Add(milestone.Path);
+                    }
                 }
             }
         }
