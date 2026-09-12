@@ -473,6 +473,17 @@
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>
+                    <DropDownButton Content="Labels" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Opening="LabelsMenu_Opening" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <Button Command="{x:Bind ViewModel.ArchiveCommand}" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE7B8;" />
+                            <TextBlock Text="Archive" />
+                        </StackPanel>
+                    </Button>
                     <!--  Tasks  -->
                     <Button
                         Command="{x:Bind ViewModel.MarkDoneCommand}"
@@ -511,6 +522,12 @@
                                     CommandParameter="Critical"
                                     Text="Critical" />
                             </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <!--  All types  -->
+                    <DropDownButton Content="Tags">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Opening="TagsMenu_Opening" />
                         </DropDownButton.Flyout>
                     </DropDownButton>
                     <Button Command="{x:Bind ViewModel.DeleteCommand}">

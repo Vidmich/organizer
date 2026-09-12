@@ -14,6 +14,19 @@ namespace Organizer.App.ViewModels;
 /// <summary>Row + target of a "Set milestone" request coming from a row's context menu.</summary>
 public sealed record MilestoneAssignment(TaskRowVm Task, TaskRowVm? Milestone);
 
+/// <summary>
+/// One entry of the bulk "Labels" / "Tags" menus: a label (tag) known in the project and how many
+/// of the selected rows carry it. Toggling it adds the chip to every selected row unless all of
+/// them already have it, in which case it is removed from all.
+/// </summary>
+public sealed record ChipOption(string Name, int Count, int Total)
+{
+    public bool All => Count == Total;
+
+    /// <summary>Menu text: the name, with "2 of 5" appended when only some rows carry it.</summary>
+    public string Text => Count == 0 || All ? Name : $"{Name}  ({Count} of {Total})";
+}
+
 /// <summary>What the list page shows: a list, or one folder of a notes list (its sub-folders and notes).</summary>
 public sealed record ListScope(ItemList List, NoteFolder? Folder = null)
 {
@@ -960,6 +973,96 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                 break;
         }
     });
+
+    /// <summary>Bulk: archives the selected issues (status archived: they leave the tree and the "All" view).</summary>
+    [RelayCommand]
+    private Task Archive() => SetStatus(nameof(IssueStatus.Archived));
+
+    /// <summary>The labels of the project's issues, with how many of the selected issues carry each. For the bulk "Labels" menu.</summary>
+    public IReadOnlyList<ChipOption> LabelOptions() =>
+        ChipOptions(ProjectItems().OfType<Issue>().SelectMany(i => i.Labels), SelectedIssues.Select(r => r.Model.Labels));
+
+    /// <summary>The tags used anywhere in the project, with how many of the selected rows carry each. For the bulk "Tags" menu.</summary>
+    public IReadOnlyList<ChipOption> TagOptions() =>
+        ChipOptions(ProjectItems().SelectMany(i => i.Tags), _selected.Select(r => r.Model.Tags));
+
+    /// <summary>Bulk: adds <paramref name="label"/> to every selected issue, or removes it when they all carry it.</summary>
+    [RelayCommand]
+    private Task ToggleLabel(string? label) => ToggleChipAsync("Change labels", label, SelectedIssues, r => r.Model.Labels);
+
+    /// <summary>Bulk: adds <paramref name="tag"/> to every selected row, or removes it when they all carry it.</summary>
+    [RelayCommand]
+    private Task ToggleTag(string? tag) => ToggleChipAsync("Change tags", tag, _selected, r => r.Model.Tags);
+
+    /// <summary>Bulk: asks for a label and adds it to every selected issue.</summary>
+    [RelayCommand]
+    private Task AddLabel() => AddChipAsync("Add label", "Label", SelectedIssues, r => r.Model.Labels);
+
+    /// <summary>Bulk: asks for a tag and adds it to every selected row.</summary>
+    [RelayCommand]
+    private Task AddTag() => AddChipAsync("Add tag", "Tag", _selected, r => r.Model.Tags);
+
+    private IEnumerable<IssueRowVm> SelectedIssues => _selected.OfType<IssueRowVm>();
+
+    private IEnumerable<Item> ProjectItems() => List.Project.Lists.SelectMany(l => l.Items);
+
+    private static IReadOnlyList<ChipOption> ChipOptions(IEnumerable<string> pool, IEnumerable<IList<string>> selected)
+    {
+        List<IList<string>> rows = selected.ToList();
+        return pool
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(s => s, StringComparer.CurrentCultureIgnoreCase)
+            .Select(name => new ChipOption(name, rows.Count(chips => chips.Contains(name, StringComparer.OrdinalIgnoreCase)), rows.Count))
+            .ToList();
+    }
+
+    private Task ToggleChipAsync<TRow>(string action, string? name, IEnumerable<TRow> rows, Func<TRow, IList<string>> chipsOf) where TRow : ItemRowVm
+    {
+        List<TRow> targets = rows.ToList();
+        if (string.IsNullOrWhiteSpace(name) || targets.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        bool remove = targets.All(r => chipsOf(r).Contains(name, StringComparer.OrdinalIgnoreCase));
+        return BulkAsync(action, targets.Where(r => chipsOf(r).Contains(name, StringComparer.OrdinalIgnoreCase) == remove), row =>
+        {
+            IList<string> chips = chipsOf(row);
+            if (remove)
+            {
+                for (int i = chips.Count - 1; i >= 0; i--)
+                {
+                    if (string.Equals(chips[i], name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        chips.RemoveAt(i);
+                    }
+                }
+            }
+            else
+            {
+                chips.Add(name);
+            }
+        });
+    }
+
+    private async Task AddChipAsync<TRow>(string action, string label, IEnumerable<TRow> rows, Func<TRow, IList<string>> chipsOf) where TRow : ItemRowVm
+    {
+        List<TRow> targets = rows.ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        string? name = await _dialogs.PromptAsync(action, label, primaryText: "Add", validate: text =>
+            string.IsNullOrWhiteSpace(text) ? "Enter a name." : null);
+        name = name?.Trim();
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
+
+        await BulkAsync(action, targets.Where(r => !chipsOf(r).Contains(name, StringComparer.OrdinalIgnoreCase)), row => chipsOf(row).Add(name));
+    }
 
     [RelayCommand]
     private Task MarkDone() => BulkAsync("Mark done", _selected.OfType<TaskRowVm>().Where(r => !r.Model.Done), row => row.Model.Done = true);

@@ -368,6 +368,30 @@ public sealed partial class ListPage : Page, IFindTarget
         menu.Items.Add(MenuItem($"Delete{suffix}", "", ViewModel.DeleteCommand, row, "Del"));
     }
 
+    /// <summary>Fills the bulk "Labels" menu: every label of the project as a check item, then "Add label…".</summary>
+    private void LabelsMenu_Opening(object sender, object e) =>
+        FillChipMenu((MenuFlyout)sender, ViewModel.LabelOptions(), ViewModel.ToggleLabelCommand, "Add label…", ViewModel.AddLabelCommand);
+
+    /// <summary>Fills the bulk "Tags" menu: every tag of the project as a check item, then "Add tag…".</summary>
+    private void TagsMenu_Opening(object sender, object e) =>
+        FillChipMenu((MenuFlyout)sender, ViewModel.TagOptions(), ViewModel.ToggleTagCommand, "Add tag…", ViewModel.AddTagCommand);
+
+    private static void FillChipMenu(MenuFlyout menu, IReadOnlyList<ChipOption> options, System.Windows.Input.ICommand toggle, string addText, System.Windows.Input.ICommand add)
+    {
+        menu.Items.Clear();
+        foreach (ChipOption option in options)
+        {
+            menu.Items.Add(new ToggleMenuFlyoutItem { Text = option.Text, IsChecked = option.All, Command = toggle, CommandParameter = option.Name });
+        }
+
+        if (options.Count > 0)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
+
+        menu.Items.Add(MenuItem(addText, "\uE710", add, null));
+    }
+
     private void MilestoneMenu_Opening(object sender, object e)
     {
         var menu = (MenuFlyout)sender;
