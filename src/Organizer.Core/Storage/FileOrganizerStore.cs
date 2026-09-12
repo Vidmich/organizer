@@ -259,6 +259,22 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
     // ---------------------------------------------------------------- lists
 
+    public string NextListName(Project project, ListType type)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        string baseName = type.ToString();
+        for (int n = 1; ; n++)
+        {
+            string candidate = n == 1 ? baseName : $"{baseName} {n}";
+            bool taken = project.Lists.Any(l => l.Name.Equals(candidate, PathGuard.PathComparison))
+                || Directory.Exists(PathGuard.Combine(project.Path, candidate));
+            if (!taken)
+            {
+                return candidate;
+            }
+        }
+    }
+
     public async Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(project);

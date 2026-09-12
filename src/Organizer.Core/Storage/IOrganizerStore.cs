@@ -38,6 +38,13 @@ public interface IOrganizerStore
 
     Task DeleteProjectAsync(Project project, CancellationToken ct = default);
 
+    /// <summary>
+    /// The name a new list of <paramref name="type"/> gets in <paramref name="project"/> when the
+    /// user did not choose one: "Issues", "Tasks" or "Notes", or "Notes 2", "Notes 3", ... when
+    /// that list (or a folder of that name) already exists.
+    /// </summary>
+    string NextListName(Project project, ListType type);
+
     Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default);
 
     Task RenameListAsync(ItemList list, string newName, CancellationToken ct = default);

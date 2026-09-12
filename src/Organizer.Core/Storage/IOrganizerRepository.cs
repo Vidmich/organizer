@@ -107,6 +107,9 @@ public interface IOrganizerRepository
 
     Task DeleteProjectAsync(Project project, CancellationToken ct = default);
 
+    /// <summary>Default name for a new list of <paramref name="type"/> in <paramref name="project"/>; see <see cref="IOrganizerStore.NextListName"/>.</summary>
+    string NextListName(Project project, ListType type);
+
     Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default);
 
     Task RenameListAsync(ItemList list, string newName, CancellationToken ct = default);

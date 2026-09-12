@@ -174,6 +174,12 @@
                 </controls:SettingsCard.HeaderIcon>
                 <ToggleSwitch x:Name="AutosaveToggle" IsOn="{x:Bind ViewModel.Autosave, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
             </controls:SettingsCard>
+            <controls:SettingsCard Description="Underlines misspelled words in the title and body; right-click a word for corrections. Uses the Windows spell checker and the languages set up in Windows." Header="Check spelling">
+                <controls:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE82D;" />
+                </controls:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="SpellCheckToggle" IsOn="{x:Bind ViewModel.SpellCheck, Mode=TwoWay}" Style="{StaticResource CompactToggle}" />
+            </controls:SettingsCard>
 
             <!--  About  -->
             <TextBlock Style="{StaticResource SectionHeader}" Text="About" />

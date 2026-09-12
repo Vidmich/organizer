@@ -66,6 +66,9 @@ public sealed class AppSettings
     /// <summary>The item editor saves on its own two seconds after the last change.</summary>
     public bool Autosave { get; set; }
 
+    /// <summary>The title and body editors underline misspelled words (Windows spell checker) and offer corrections.</summary>
+    public bool SpellCheck { get; set; } = true;
+
     /// <summary>Window placement restored on start; null until the window has been shown once.</summary>
     public WindowPlacement? Window { get; set; }
 
@@ -84,6 +87,7 @@ public sealed class AppSettings
         (nameof(StartMinimized), (a, b) => a.StartMinimized == b.StartMinimized),
         (nameof(MinimizeToTray), (a, b) => a.MinimizeToTray == b.MinimizeToTray),
         (nameof(Autosave), (a, b) => a.Autosave == b.Autosave),
+        (nameof(SpellCheck), (a, b) => a.SpellCheck == b.SpellCheck),
         (nameof(Window), (a, b) => a.Window == b.Window),
         (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
         (nameof(ExpandedPaths), (a, b) => a.ExpandedPaths.SequenceEqual(b.ExpandedPaths, StringComparer.Ordinal)),
@@ -106,6 +110,7 @@ public sealed class AppSettings
         StartMinimized = source.StartMinimized;
         MinimizeToTray = source.MinimizeToTray;
         Autosave = source.Autosave;
+        SpellCheck = source.SpellCheck;
         Window = source.Window;
         LastSelectedPath = source.LastSelectedPath;
         ExpandedPaths = source.ExpandedPaths;

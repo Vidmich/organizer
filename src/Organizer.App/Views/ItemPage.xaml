@@ -170,7 +170,7 @@
             FontSize="24"
             FontWeight="SemiBold"
             IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-            IsSpellCheckEnabled="False"
+            IsSpellCheckEnabled="{x:Bind ViewModel.SpellCheck, Mode=OneWay}"
             KeyDown="TitleBox_KeyDown"
             PlaceholderText="Title"
             Text="{x:Bind ViewModel.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
@@ -357,7 +357,7 @@
                     FontFamily="Cascadia Mono, Consolas, Courier New"
                     FontSize="13"
                     IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-                    IsSpellCheckEnabled="False"
+                    IsSpellCheckEnabled="{x:Bind ViewModel.SpellCheck, Mode=OneWay}"
                     PlaceholderText="Write Markdown here…"
                     PreviewKeyDown="BodyBox_PreviewKeyDown"
                     ScrollViewer.VerticalScrollBarVisibility="Auto"

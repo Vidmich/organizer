@@ -41,6 +41,7 @@ public sealed class SettingsServiceTests : IDisposable
         s.StartMinimized.Should().BeFalse();
         s.MinimizeToTray.Should().BeTrue();
         s.Autosave.Should().BeFalse();
+        s.SpellCheck.Should().BeTrue();
         s.Window.Should().BeNull();
         s.LastSelectedPath.Should().BeNull();
         s.ExpandedPaths.Should().BeEmpty();
@@ -84,6 +85,7 @@ public sealed class SettingsServiceTests : IDisposable
             writer.Current.StartMinimized = true;
             writer.Current.MinimizeToTray = false;
             writer.Current.Autosave = true;
+            writer.Current.SpellCheck = false;
             writer.Current.Window = window;
             writer.Current.LastSelectedPath = "Work/Issues/12";
             writer.Current.ExpandedPaths = ["Work", "Work/Issues"];
@@ -101,6 +103,7 @@ public sealed class SettingsServiceTests : IDisposable
         s.StartMinimized.Should().BeTrue();
         s.MinimizeToTray.Should().BeFalse();
         s.Autosave.Should().BeTrue();
+        s.SpellCheck.Should().BeFalse();
         s.Window.Should().Be(window);
         s.LastSelectedPath.Should().Be("Work/Issues/12");
         s.ExpandedPaths.Should().Equal("Work", "Work/Issues");

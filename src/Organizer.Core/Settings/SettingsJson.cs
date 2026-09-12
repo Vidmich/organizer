@@ -24,6 +24,8 @@ internal sealed class SettingsDocument
 
     public bool? Autosave { get; set; }
 
+    public bool? SpellCheck { get; set; }
+
     public WindowPlacement? Window { get; set; }
 
     public string? LastSelectedPath { get; set; }

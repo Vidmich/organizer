@@ -1013,18 +1013,15 @@ public sealed partial class MainViewModel : ObservableObject
         SelectNode(node);
     });
 
-    /// <summary>Creates a list in <paramref name="project"/>; called from the project node's "New list ▸" menu.</summary>
+    /// <summary>
+    /// Creates a list in <paramref name="project"/> right away, named after its type ("Notes", or
+    /// "Notes 2" when taken) and selects it; the user renames it in the tree (F2) if they want
+    /// another name. Called from the project node's "New list ▸" menu.
+    /// </summary>
     public Task NewListAsync(ProjectNodeVm project, ListType type) => RunAsync("Create list", async () =>
     {
         IOrganizerRepository repo = RequireRepository();
-        string? name = await _dialogs.PromptAsync($"New {type} list in '{project.Name}'", "Name", type.ToString(), "Create", text =>
-            ValidateName(text, folder => repo.FindList(project.Model, folder) is null ? null : $"A list named '{folder}' already exists in '{project.Name}'."));
-        if (name is null)
-        {
-            return;
-        }
-
-        ItemList list = await repo.CreateListAsync(project.Model, name, type);
+        ItemList list = await repo.CreateListAsync(project.Model, repo.NextListName(project.Model, type), type);
         ListNodeVm? node = EnsureListNode(list);
         project.IsExpanded = true;
         SelectNode(node);

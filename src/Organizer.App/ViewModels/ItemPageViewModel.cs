@@ -124,6 +124,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
         ViewMode = _lastViewMode;
         Autosave = settings.Current.Autosave;
+        SpellCheck = settings.Current.SpellCheck;
         LoadFromModel();
 
         if (_repository is not null)
@@ -313,6 +314,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>Mirrors <see cref="AppSettings.Autosave"/>; toggling it here saves the setting.</summary>
     [ObservableProperty]
     public partial bool Autosave { get; set; }
+
+    /// <summary>Mirrors <see cref="AppSettings.SpellCheck"/>: the title and body boxes run the Windows spell checker.</summary>
+    [ObservableProperty]
+    public partial bool SpellCheck { get; set; }
 
     public bool CanSave => IsDirty && !IsDeleted && !IsSaving;
 
@@ -1049,7 +1054,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
     private void OnSettingsChanged(object? sender, SettingsChangedEventArgs e) => _dispatcher.Post(() =>
     {
-        if (_disposed || !e.Contains(nameof(AppSettings.Autosave)))
+        if (_disposed)
         {
             return;
         }
@@ -1057,7 +1062,15 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         _syncingSettings = true;
         try
         {
-            Autosave = e.Current.Autosave;
+            if (e.Contains(nameof(AppSettings.Autosave)))
+            {
+                Autosave = e.Current.Autosave;
+            }
+
+            if (e.Contains(nameof(AppSettings.SpellCheck)))
+            {
+                SpellCheck = e.Current.SpellCheck;
+            }
         }
         finally
         {

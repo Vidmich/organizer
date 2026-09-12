@@ -283,6 +283,26 @@ public sealed class FileOrganizerStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task NextListName_is_the_type_name_numbered_past_existing_lists_and_folders()
+    {
+        var project = await _store.CreateProjectAsync("P");
+        _store.NextListName(project, ListType.Notes).Should().Be("Notes");
+        _store.NextListName(project, ListType.Issues).Should().Be("Issues");
+
+        await _store.CreateListAsync(project, "notes", ListType.Notes);
+        _store.NextListName(project, ListType.Notes).Should().Be("Notes 2", "names compare case-insensitively");
+
+        await _store.CreateListAsync(project, "Notes 2", ListType.Notes);
+        Directory.CreateDirectory(_tmp.Sub("P", "Notes 3")); // a folder the store has not loaded counts too
+        _store.NextListName(project, ListType.Notes).Should().Be("Notes 4");
+        _store.NextListName(project, ListType.Tasks).Should().Be("Tasks");
+
+        var created = await _store.CreateListAsync(project, _store.NextListName(project, ListType.Notes), ListType.Notes);
+        created.Name.Should().Be("Notes 4");
+        created.Path.Should().Be(_tmp.Sub("P", "Notes 4"));
+    }
+
+    [Fact]
     public async Task CreateList_rejects_duplicates_and_invalid_names()
     {
         var project = await _store.CreateProjectAsync("P");

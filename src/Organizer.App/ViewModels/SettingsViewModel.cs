@@ -266,6 +266,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     partial void OnAutosaveChanged(bool value) => Persist("Autosave", s => s.Autosave = value);
 
+    [ObservableProperty]
+    public partial bool SpellCheck { get; set; }
+
+    partial void OnSpellCheckChanged(bool value) => Persist("SpellCheck", s => s.SpellCheck = value);
+
     // ----- about --------------------------------------------------------------------------------
 
     public string Version => MainViewModel.Version;
@@ -322,6 +327,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         StartMinimized = s.StartMinimized;
         MinimizeToTray = s.MinimizeToTray;
         Autosave = s.Autosave;
+        SpellCheck = s.SpellCheck;
         ApplyPortCommand.NotifyCanExecuteChanged();
     });
 

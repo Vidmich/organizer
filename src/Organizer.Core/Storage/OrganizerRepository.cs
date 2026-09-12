@@ -104,6 +104,8 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     // ---------------------------------------------------------------- lists
 
+    public string NextListName(Project project, ListType type) => Store.NextListName(project, type);
+
     public async Task<ItemList> CreateListAsync(Project project, string name, ListType type, CancellationToken ct = default)
     {
         var list = await Locked(() => Store.CreateListAsync(project, name, type, ct), ct).ConfigureAwait(false);
