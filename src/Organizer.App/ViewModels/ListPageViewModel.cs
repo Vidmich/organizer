@@ -609,8 +609,29 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     // ----- commands -----------------------------------------------------------------------------
 
+    /// <summary>"New task" / "New issue" / "New note"; a task starts in the current milestone (see <see cref="CurrentMilestoneId"/>).</summary>
     [RelayCommand]
-    private Task NewItem() => CreateAsync(Item.CreateFor(Type), Noun);
+    private Task NewItem()
+    {
+        Item template = Item.CreateFor(Type);
+        if (template is TaskItem task)
+        {
+            task.ParentId = CurrentMilestoneId;
+        }
+
+        return CreateAsync(template, Noun);
+    }
+
+    /// <summary>
+    /// The milestone a new task is put into by default: the selected milestone, or the milestone
+    /// of the selected task; null (unscheduled) when nothing of the kind is selected.
+    /// </summary>
+    private int? CurrentMilestoneId => _selected.OfType<TaskRowVm>().FirstOrDefault() switch
+    {
+        { Model.IsMilestone: true } milestone => milestone.Id,
+        { } task => NormalizeParent(task.ParentId),
+        null => null,
+    };
 
     [RelayCommand]
     private Task NewMilestone() => CreateAsync(new TaskItem { IsMilestone = true }, "milestone");
