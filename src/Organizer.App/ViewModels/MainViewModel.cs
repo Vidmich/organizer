@@ -450,12 +450,24 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         ItemNodeVm? node = listNode.FindItem(item);
+        if (item.IsArchived)
+        {
+            // Archived issues stay out of the tree. One that was just archived from its own page
+            // loses its node but keeps its page (RemoveNode leaves the page alone when it shows the item).
+            RemoveNode(node, keepPage: true);
+            return null;
+        }
+
         TreeNodeViewModel parent = listNode.ParentFor(item);
         if (node is null)
         {
             node = new ItemNodeVm(this, listNode, parent, item);
             InsertSorted(parent.Children, node, TreeOrder.Items);
             ShowNewChild(parent);
+            if (SelectedNode is null && _navigation.IsCurrent(item))
+            {
+                SelectNodeQuietly(node); // un-archived from its own page: the node is back, point the tree at it again
+            }
         }
         else
         {
@@ -1070,20 +1082,38 @@ public sealed partial class MainViewModel : ObservableObject
         return true;
     }
 
-    /// <summary>Selects an item in the tree and opens its page with the focus (search results, suggestions).</summary>
+    /// <summary>
+    /// Selects an item in the tree and opens its page with the focus (search results, suggestions,
+    /// the list page). An archived item has no node: its page opens and the tree selection stays.
+    /// </summary>
     public void OpenItem(Item item)
     {
         ArgumentNullException.ThrowIfNull(item);
         ItemList? list = item.List;
         TreeNodeViewModel? node = list is null ? null : FindNode($"{list.Project.Name}/{list.Name}/{item.Id}");
-        if (node is null)
+        if (node is not null)
+        {
+            OpenCommand.Execute(node);
+        }
+        else if (item.IsArchived && list is not null && list.Items.Contains(item))
+        {
+            _ = OpenWithoutNodeAsync(item);
+        }
+        else
         {
             ShowMessage(InfoBarSeverity.Warning, "Item not found", $"#{item.Id} {item.Title} is no longer in the tree.");
-            return;
         }
-
-        OpenCommand.Execute(node);
     }
+
+    /// <summary>Shows the page of an item that has no tree node (archived), asking about unsaved changes like a tree navigation does.</summary>
+    private Task OpenWithoutNodeAsync(Item item) => RunAsync("Open", async () =>
+    {
+        if (_navigation.IsCurrent(item) || await _navigation.ConfirmLeaveAsync())
+        {
+            RequestContentFocus(item);
+            _navigation.NavigateToItem(item);
+        }
+    });
 
     /// <summary>Shows the results page for <paramref name="query"/> (the tree selection stays where it is, like for settings).</summary>
     public Task ShowSearchResultsAsync(string query) => RunAsync("Search", async () =>

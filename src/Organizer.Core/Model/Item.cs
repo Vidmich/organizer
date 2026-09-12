@@ -37,6 +37,12 @@ public abstract class Item
     /// <summary>True when this item can be nested under another one (a task that is not a milestone, any note).</summary>
     public virtual bool CanBeNested => false;
 
+    /// <summary>
+    /// True when the item is put away: it stays in its list (and file) but the tree does not show
+    /// it and the list page only shows it on request. Issues with status archived.
+    /// </summary>
+    public virtual bool IsArchived => false;
+
     public IList<string> Tags { get; set; } = new List<string>();
 
     /// <summary>Absolute path of the backing file; empty until persisted.</summary>
@@ -74,7 +80,10 @@ public sealed class Issue : Item
 
     public IList<string> Labels { get; set; } = new List<string>();
 
-    public bool IsClosed => Status is IssueStatus.Resolved or IssueStatus.Closed;
+    /// <summary>Resolved, closed or archived: no longer open.</summary>
+    public bool IsClosed => Status is IssueStatus.Resolved or IssueStatus.Closed or IssueStatus.Archived;
+
+    public override bool IsArchived => Status == IssueStatus.Archived;
 
     public override ListType ListType => ListType.Issues;
 }

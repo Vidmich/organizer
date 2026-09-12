@@ -221,6 +221,21 @@ public class ItemMapperTests
     }
 
     [Fact]
+    public void Archived_status_round_trips_and_counts_as_closed_and_archived()
+    {
+        var doc = FrontMatterSerializer.Parse("---\nid: 1\ntitle: x\nstatus: archived\n---\n");
+
+        var issue = (Issue)Mapper.ToItem(doc, ListType.Issues);
+
+        issue.Status.Should().Be(IssueStatus.Archived);
+        issue.IsArchived.Should().BeTrue();
+        issue.IsClosed.Should().BeTrue();
+        Mapper.ToDocument(issue).FrontMatter["status"].Should().Be(IssueStatus.Archived);
+        new Issue { Status = IssueStatus.Closed }.IsArchived.Should().BeFalse();
+        new Note().IsArchived.Should().BeFalse();
+    }
+
+    [Fact]
     public void Typed_front_matter_values_are_taken_as_they_are()
     {
         var doc = new MarkdownDocument { HasFrontMatter = true };

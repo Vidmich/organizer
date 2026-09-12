@@ -157,15 +157,15 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// <summary>
     /// Rebuilds the item nodes from the model: tasks under their milestone, notes under their parent
     /// note (any depth), everything else at the list level; a broken parent link counts as top level
-    /// (see <see cref="ItemTree.ParentOf"/>). Containers that were collapsed stay collapsed; new
-    /// ones start open.
+    /// (see <see cref="ItemTree.ParentOf"/>). Archived items get no node. Containers that were
+    /// collapsed stay collapsed; new ones start open.
     /// </summary>
     public void Rebuild()
     {
         var collapsed = Containers.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
         Children.Clear();
         var nodes = new Dictionary<int, ItemNodeVm>();
-        IEnumerable<Item> ordered = Model.Items.OrderBy(i => i.Order).ThenBy(i => i.Id);
+        IEnumerable<Item> ordered = Model.Items.Where(i => !i.IsArchived).OrderBy(i => i.Order).ThenBy(i => i.Id);
         foreach (Item item in ordered.OrderBy(i => ItemTree.DepthOf(Model, i))) // parents before their children; stable within a depth
         {
             TreeNodeViewModel parent = ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;

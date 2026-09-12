@@ -55,6 +55,7 @@ public static class ListOptions
         new(IssueStatus.InProgress, "In progress"),
         new(IssueStatus.Resolved, "Resolved"),
         new(IssueStatus.Closed, "Closed"),
+        new(IssueStatus.Archived, "Archived"),
     ];
 
     public static IReadOnlyList<PriorityOption> Priorities { get; } =

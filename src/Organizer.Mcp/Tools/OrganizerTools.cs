@@ -119,7 +119,7 @@ public sealed partial class OrganizerTools
 
     [McpServerTool(Name = "search", Title = "Search everywhere", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds items of every kind whose title, labels, tags or body contain every word of the query (case-insensitive; \"quoted words\" form one term; '#12' matches an id). " +
-                 "The query may carry filters: project:name, type:issues|tasks|notes, status:open|in-progress|resolved|closed, priority:low|medium|high|critical, label:name, is:open|done. " +
+                 "The query may carry filters: project:name, type:issues|tasks|notes, status:open|in-progress|resolved|closed|archived, priority:low|medium|high|critical, label:name, is:open|done. " +
                  "Hits are ranked title > labels > body, then newest first, and carry a snippet of the body around the first match. For issues with field filters see search_issues.")]
     public IReadOnlyList<SearchHitInfo> Search(
         [Description("Words to look for, optionally with filters such as 'status:open type:issues crash'.")] string query,

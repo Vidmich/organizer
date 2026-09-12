@@ -16,7 +16,7 @@ public sealed partial class OrganizerTools
     public ItemPage ListIssues(
         [Description("Name of the project.")] string project,
         [Description("Name of the issue list; omit for all issue lists of the project.")] string? list = null,
-        [Description("Keep issues with this status: open, in-progress, resolved or closed.")] string? status = null,
+        [Description("Keep issues with this status: open, in-progress, resolved, closed or archived.")] string? status = null,
         [Description("Keep issues with this priority: low, medium, high or critical.")] string? priority = null,
         [Description("Keep issues carrying this label.")] string? label = null,
         [Description("Keep issues carrying this tag.")] string? tag = null,
@@ -39,7 +39,7 @@ public sealed partial class OrganizerTools
         [Description("Words that must all occur somewhere in the issue (title, body, labels, tags); \"quoted words\" form one term, '#12' matches an id.")] string? text = null,
         [Description("Words that must all occur in the title.")] string? title = null,
         [Description("Words that must all occur in the body.")] string? body = null,
-        [Description("Keep issues with this status: open, in-progress, resolved or closed.")] string? status = null,
+        [Description("Keep issues with this status: open, in-progress, resolved, closed or archived.")] string? status = null,
         [Description("Keep issues with this priority: low, medium, high or critical.")] string? priority = null,
         [Description("Keep issues carrying this label.")] string? label = null,
         [Description("Keep issues carrying this tag.")] string? tag = null,
@@ -84,7 +84,7 @@ public sealed partial class OrganizerTools
         [Description("Name of the issue list.")] string list,
         [Description("Title of the issue.")] string title,
         [Description("Markdown body.")] string? body = null,
-        [Description("open (default), in-progress, resolved or closed.")] string? status = null,
+        [Description("open (default), in-progress, resolved, closed or archived.")] string? status = null,
         [Description("low, medium (default), high or critical.")] string? priority = null,
         [Description("Labels.")] string[]? labels = null,
         [Description("Tags.")] string[]? tags = null,
@@ -153,12 +153,12 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "set_issue_status", Title = "Set issue status", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Sets the status of an issue: open, in-progress, resolved or closed.")]
+    [Description("Sets the status of an issue: open, in-progress, resolved, closed or archived (archived issues are put away: hidden in the app unless asked for).")]
     public async Task<ItemInfo> SetIssueStatus(
         [Description("Name of the project.")] string project,
         [Description("Name of the issue list.")] string list,
         [Description("Id of the issue within the list.")] int id,
-        [Description("open, in-progress, resolved or closed.")] string status,
+        [Description("open, in-progress, resolved, closed or archived.")] string status,
         CancellationToken ct = default)
     {
         IOrganizerRepository repository = Repository();

@@ -41,6 +41,7 @@ public sealed class SearchQueryTests
     [InlineData("status:inprogress", IssueStatus.InProgress)]
     [InlineData("status:Resolved", IssueStatus.Resolved)]
     [InlineData("status:closed", IssueStatus.Closed)]
+    [InlineData("status:archived", IssueStatus.Archived)]
     public void Status_values_use_front_matter_names_case_insensitively(string input, IssueStatus expected)
     {
         var q = SearchQuery.Parse(input);

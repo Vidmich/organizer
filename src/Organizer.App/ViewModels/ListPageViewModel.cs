@@ -134,7 +134,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     /// <summary>True when the rows follow the manual order, the only sort in which dropping between rows reorders.</summary>
     public bool IsManualSort => SelectedSort?.Key == "manual";
 
-    /// <summary>Issues: 0 = All, then one per <see cref="IssueStatus"/> in enum order.</summary>
+    /// <summary>
+    /// Issues: 0 = All, then one per <see cref="IssueStatus"/> in enum order. "All" leaves archived
+    /// issues out; they only show under their own entry (the last one).
+    /// </summary>
     [ObservableProperty]
     public partial int StatusFilterIndex { get; set; }
 
@@ -286,10 +289,17 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private List<object> BuildFlatRows(SearchMatcher filter)
     {
         IEnumerable<ItemRowVm> rows = _rows.Values.Where(r => r.Matches(filter));
-        if (Type == ListType.Issues && StatusFilterIndex > 0)
+        if (Type == ListType.Issues)
         {
-            var status = (IssueStatus)(StatusFilterIndex - 1);
-            rows = rows.Where(r => ((IssueRowVm)r).Model.Status == status);
+            if (StatusFilterIndex > 0)
+            {
+                var status = (IssueStatus)(StatusFilterIndex - 1);
+                rows = rows.Where(r => ((IssueRowVm)r).Model.Status == status);
+            }
+            else
+            {
+                rows = rows.Where(r => !r.Model.IsArchived);
+            }
         }
 
         var list = rows.ToList();
@@ -711,15 +721,15 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     /// <summary>Opens the editor for a new item; the page is left, the item shows up here once it is saved.</summary>
     private Task CreateAsync(Item template, string noun) => RunAsync($"Create {noun}", () => _owner.StartDraftAsync(List, template));
 
-    /// <summary>Enter / double-click: selects the item in the tree, which opens its page.</summary>
+    /// <summary>Enter / double-click: selects the item in the tree, which opens its page (an archived issue opens without a node).</summary>
     [RelayCommand]
     private void Open(ItemRowVm? row)
     {
         row ??= _selected.FirstOrDefault();
         _owner.RequestContentFocus();
-        if (row is not null && !_owner.SelectPath(row.Path))
+        if (row is not null)
         {
-            _owner.ShowMessage(InfoBarSeverity.Warning, "Item not found", $"{row.Path} is no longer in the tree. Press F5 to reload.");
+            _owner.OpenItem(row.Model);
         }
     }
 

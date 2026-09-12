@@ -302,22 +302,29 @@
             Grid.Row="1"
             MinHeight="32"
             Margin="0,12,0,0"
-            ColumnDefinitions="*,Auto"
+            ColumnDefinitions="Auto,*"
             ColumnSpacing="8"
             Visibility="{x:Bind local:BindingHelpers.VisibleUnless(ViewModel.HasSelection), Mode=OneWay}">
             <StackPanel
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="12">
+                <!--  Six status segments: sized to their text (the default equal widths would not fit next to sort + filter at 1200 px)  -->
                 <controls:Segmented
                     SelectedIndex="{x:Bind ViewModel.StatusFilterIndex, Mode=TwoWay}"
                     SelectionMode="Single"
                     Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                    <controls:Segmented.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </controls:Segmented.ItemsPanel>
                     <controls:SegmentedItem Content="All" />
                     <controls:SegmentedItem Content="Open" />
                     <controls:SegmentedItem Content="In progress" />
                     <controls:SegmentedItem Content="Resolved" />
                     <controls:SegmentedItem Content="Closed" />
+                    <controls:SegmentedItem Content="Archived" />
                 </controls:Segmented>
                 <CheckBox
                     MinWidth="0"
@@ -332,6 +339,7 @@
             <StackPanel
                 Grid.Column="1"
                 Margin="12,0,0,0"
+                HorizontalAlignment="Right"
                 Orientation="Horizontal"
                 Spacing="8">
                 <ComboBox
@@ -390,6 +398,11 @@
                                     Command="{x:Bind ViewModel.SetStatusCommand}"
                                     CommandParameter="Closed"
                                     Text="Closed" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem
+                                    Command="{x:Bind ViewModel.SetStatusCommand}"
+                                    CommandParameter="Archived"
+                                    Text="Archived" />
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>

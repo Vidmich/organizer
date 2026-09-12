@@ -15,6 +15,9 @@ public enum IssueStatus
     InProgress,
     Resolved,
     Closed,
+
+    /// <summary>Put away: out of the tree and hidden on the list page unless asked for.</summary>
+    Archived,
 }
 
 /// <summary>Priority of an <see cref="Issue"/> or <see cref="TaskItem"/>.</summary>
