@@ -127,6 +127,8 @@ public sealed partial class IssueRowVm : ItemRowVm
 
     public IReadOnlyList<string> Labels => Model.Labels.ToArray();
 
+    public bool HasLabels => Model.Labels.Count > 0;
+
     partial void OnStatusChanged(StatusOption oldValue, StatusOption newValue)
     {
         if (newValue is null)
@@ -167,6 +169,7 @@ public sealed partial class IssueRowVm : ItemRowVm
         Priority = ListOptions.ForPriority(Model.Priority);
         IsClosed = Model.IsClosed;
         OnPropertyChanged(nameof(Labels));
+        OnPropertyChanged(nameof(HasLabels));
     }
 }
 

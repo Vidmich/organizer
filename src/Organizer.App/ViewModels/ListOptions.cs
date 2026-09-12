@@ -1,20 +1,25 @@
 using Microsoft.UI.Xaml.Media;
 using Organizer.Core.Model;
+using Microsoft.UI;
 using Windows.UI;
 
 namespace Organizer.App.ViewModels;
 
-/// <summary>A selectable enum value with its display text (and colour for priorities); used by inline combo boxes.</summary>
+/// <summary>A selectable enum value with its display text and colour (statuses, priorities); used by inline combo boxes.</summary>
 public abstract class EnumOption
 {
     protected EnumOption(string text, Color? color)
     {
         Text = text;
+        Color = color ?? Colors.Transparent;
         Brush = color is { } c ? new SolidColorBrush(c) : null;
         HasBrush = color is not null;
     }
 
     public string Text { get; }
+
+    /// <summary>The option's colour; transparent for options without one.</summary>
+    public Color Color { get; }
 
     /// <summary>Colour swatch for the option, or null for options without one.</summary>
     public Brush? Brush { get; }
@@ -26,8 +31,8 @@ public abstract class EnumOption
 
 public sealed class StatusOption : EnumOption
 {
-    public StatusOption(IssueStatus value, string text)
-        : base(text, null)
+    public StatusOption(IssueStatus value, string text, Color color)
+        : base(text, color)
     {
         Value = value;
     }
@@ -51,11 +56,11 @@ public static class ListOptions
 {
     public static IReadOnlyList<StatusOption> Statuses { get; } =
     [
-        new(IssueStatus.Open, "Open"),
-        new(IssueStatus.InProgress, "In progress"),
-        new(IssueStatus.Resolved, "Resolved"),
-        new(IssueStatus.Closed, "Closed"),
-        new(IssueStatus.Archived, "Archived"),
+        new(IssueStatus.Open, "Open", Color.FromArgb(255, 34, 197, 94)),
+        new(IssueStatus.InProgress, "In progress", Color.FromArgb(255, 245, 158, 11)),
+        new(IssueStatus.Resolved, "Resolved", Color.FromArgb(255, 139, 92, 246)),
+        new(IssueStatus.Closed, "Closed", Color.FromArgb(255, 107, 114, 128)),
+        new(IssueStatus.Archived, "Archived", Color.FromArgb(255, 168, 162, 158)),
     ];
 
     public static IReadOnlyList<PriorityOption> Priorities { get; } =

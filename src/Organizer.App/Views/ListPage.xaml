@@ -9,7 +9,7 @@
     NavigationCacheMode="Disabled">
 
     <Page.Resources>
-        <!--  Tag / label chips  -->
+        <!--  Label chips (filled) and tag chips (outlined)  -->
         <DataTemplate x:Key="ChipTemplate" x:DataType="x:String">
             <Border
                 Margin="0,0,4,0"
@@ -18,6 +18,21 @@
                 Background="{ThemeResource SubtleFillColorSecondaryBrush}"
                 CornerRadius="10">
                 <TextBlock
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind}"
+                    TextTrimming="CharacterEllipsis" />
+            </Border>
+        </DataTemplate>
+        <DataTemplate x:Key="TagChipTemplate" x:DataType="x:String">
+            <Border
+                Margin="0,0,4,0"
+                Padding="7,0"
+                VerticalAlignment="Center"
+                BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10">
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Text="{x:Bind}"
                     TextTrimming="CharacterEllipsis" />
@@ -68,19 +83,36 @@
         <!--  One shared context menu on every row container; its items are built in code from the row under the pointer.  -->
         <MenuFlyout x:Key="RowMenu" Opening="RowMenu_Opening" />
 
-        <!--  Issues: # | Title | Status | Priority | Labels | Updated  -->
+        <!--  Issues: # | Title (+ labels, tags) | Status | Priority | Updated  -->
         <DataTemplate x:Key="IssueRowTemplate" x:DataType="vm:IssueRowVm">
             <Grid
                 MinHeight="36"
-                ColumnDefinitions="56,*,150,140,200,110">
+                ColumnDefinitions="56,*,150,140,110">
                 <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind IdText, Mode=OneWay}" />
-                <TextBlock
+                <StackPanel
                     Grid.Column="1"
                     VerticalAlignment="Center"
-                    Opacity="{x:Bind local:BindingHelpers.DimWhen(IsClosed), Mode=OneWay}"
-                    Text="{x:Bind Title, Mode=OneWay}"
-                    TextTrimming="CharacterEllipsis"
-                    ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Opacity="{x:Bind local:BindingHelpers.DimWhen(IsClosed), Mode=OneWay}"
+                        Text="{x:Bind Title, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    <ItemsControl
+                        VerticalAlignment="Center"
+                        ItemTemplate="{StaticResource ChipTemplate}"
+                        ItemsPanel="{StaticResource ChipPanel}"
+                        ItemsSource="{x:Bind Labels, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasLabels), Mode=OneWay}" />
+                    <ItemsControl
+                        VerticalAlignment="Center"
+                        ItemTemplate="{StaticResource TagChipTemplate}"
+                        ItemsPanel="{StaticResource ChipPanel}"
+                        ItemsSource="{x:Bind Tags, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
+                </StackPanel>
                 <ComboBox
                     Grid.Column="2"
                     ItemTemplate="{StaticResource EnumOptionTemplate}"
@@ -93,14 +125,8 @@
                     ItemsSource="{x:Bind Owner.Priorities}"
                     SelectedItem="{x:Bind Priority, Mode=TwoWay}"
                     Style="{StaticResource InlineComboBox}" />
-                <ItemsControl
-                    Grid.Column="4"
-                    VerticalAlignment="Center"
-                    ItemTemplate="{StaticResource ChipTemplate}"
-                    ItemsPanel="{StaticResource ChipPanel}"
-                    ItemsSource="{x:Bind Labels, Mode=OneWay}" />
                 <TextBlock
-                    Grid.Column="5"
+                    Grid.Column="4"
                     Style="{StaticResource SecondaryText}"
                     Text="{x:Bind UpdatedText, Mode=OneWay}"
                     ToolTipService.ToolTip="{x:Bind UpdatedTooltip, Mode=OneWay}" />
@@ -139,7 +165,7 @@
                         ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
                     <ItemsControl
                         VerticalAlignment="Center"
-                        ItemTemplate="{StaticResource ChipTemplate}"
+                        ItemTemplate="{StaticResource TagChipTemplate}"
                         ItemsPanel="{StaticResource ChipPanel}"
                         ItemsSource="{x:Bind Tags, Mode=OneWay}"
                         Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
@@ -245,7 +271,7 @@
                         Grid.Row="2"
                         Grid.ColumnSpan="2"
                         Margin="0,8,0,0"
-                        ItemTemplate="{StaticResource ChipTemplate}"
+                        ItemTemplate="{StaticResource TagChipTemplate}"
                         ItemsPanel="{StaticResource ChipPanel}"
                         ItemsSource="{x:Bind Tags, Mode=OneWay}"
                         Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
@@ -564,7 +590,7 @@
             Grid.Row="3"
             Margin="12,12,12,0"
             Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasRows), Mode=OneWay}">
-            <Grid ColumnDefinitions="56,*,150,140,200,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+            <Grid ColumnDefinitions="56,*,150,140,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
                 <TextBlock Style="{StaticResource ColumnHeaderText}" Text="#" />
                 <TextBlock
                     Grid.Column="1"
@@ -580,10 +606,6 @@
                     Text="Priority" />
                 <TextBlock
                     Grid.Column="4"
-                    Style="{StaticResource ColumnHeaderText}"
-                    Text="Labels" />
-                <TextBlock
-                    Grid.Column="5"
                     Style="{StaticResource ColumnHeaderText}"
                     Text="Updated" />
             </Grid>
