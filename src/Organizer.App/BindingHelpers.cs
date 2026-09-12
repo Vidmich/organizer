@@ -56,11 +56,14 @@ public sealed partial class TreeNodeTemplateSelector : DataTemplateSelector
 
     public DataTemplate? ItemTemplate { get; set; }
 
+    public DataTemplate? NewItemTemplate { get; set; }
+
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
     {
         ProjectNodeVm => ProjectTemplate,
         ListNodeVm => ListTemplate,
         ItemNodeVm => ItemTemplate,
+        NewItemNodeVm => NewItemTemplate,
         _ => base.SelectTemplateCore(item),
     };
 

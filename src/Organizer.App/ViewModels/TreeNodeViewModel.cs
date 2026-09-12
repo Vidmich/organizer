@@ -8,6 +8,9 @@ public enum TreeNodeKind
     Project,
     List,
     Item,
+
+    /// <summary>The "+ New note" placeholder shown under a list that has no items.</summary>
+    NewItem,
 }
 
 /// <summary>

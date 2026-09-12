@@ -471,8 +471,15 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         ObservableCollection<TreeNodeViewModel> siblings = node.Parent?.Children ?? Nodes;
+        bool parentExpanded = node.Parent?.IsExpanded ?? false;
         siblings.Remove(node);
         node.Parent?.Refresh();
+        if (parentExpanded && node.Parent is ListNodeVm { IsExpanded: false, Children.Count: > 0 } list)
+        {
+            // Removing the last item collapsed the list (the TreeView pushes that through the two-way
+            // binding); Refresh() just put the "+ New item" placeholder in, so show it.
+            list.IsExpanded = true;
+        }
     }
 
     private ProjectNodeVm? FindProjectNode(Project project) =>
@@ -809,9 +816,9 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
         {
             lists += project.Children.Count;
-            foreach (TreeNodeViewModel list in project.Children)
+            foreach (ListNodeVm list in project.Children.OfType<ListNodeVm>())
             {
-                items += list.Children.Count;
+                items += list.ItemCount;
             }
         }
 
@@ -887,6 +894,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ListNodeVm list => list.Model,
         ItemNodeVm item => item.Model,
+        NewItemNodeVm placeholder => placeholder.List.Model, // selecting "+ New note" shows its list
         _ => null,
     };
 
@@ -972,6 +980,9 @@ public sealed partial class MainViewModel : ObservableObject
             case ListNodeVm list:
                 _navigation.NavigateToList(list.Model);
                 break;
+            case NewItemNodeVm placeholder:
+                _navigation.NavigateToList(placeholder.List.Model);
+                break;
             case ItemNodeVm item:
                 _navigation.NavigateToItem(item.Model);
                 return; // the item page consumes a pending focus request
@@ -1030,10 +1041,12 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        Item? item = await CreateItemAsync(list.Model, Item.CreateFor(list.Model.Type), "item");
-        if (item is null || ReferenceEquals(_navigation.CurrentTarget, list.Model))
+        bool fromPlaceholder = node is NewItemNodeVm;
+        Item? item = await CreateItemAsync(list.Model, Item.CreateFor(list.Model.Type), list.Noun);
+        if (item is null || (!fromPlaceholder && ReferenceEquals(_navigation.CurrentTarget, list.Model)))
         {
-            // Cancelled, or the list page is showing: it selects the new row itself.
+            // Cancelled, or the list page is showing: it selects the new row itself. The "+ New note"
+            // placeholder is gone once the item exists, so from there the new item is opened instead.
             return;
         }
 
@@ -1098,7 +1111,7 @@ public sealed partial class MainViewModel : ObservableObject
         (string title, string message) = node switch
         {
             ProjectNodeVm p => ($"Delete project '{p.Name}'?", $"The project and its {Plural(p.Children.Count, "list")} will be moved to the Recycle Bin."),
-            ListNodeVm l => ($"Delete list '{l.Name}'?", $"The list and its {Plural(l.Children.Count, "item")} will be moved to the Recycle Bin."),
+            ListNodeVm l => ($"Delete list '{l.Name}'?", $"The list and its {Plural(l.ItemCount, "item")} will be moved to the Recycle Bin."),
             _ => ($"Delete '{node.Name}'?", "The file will be moved to the Recycle Bin."),
         };
 
@@ -1172,6 +1185,9 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             case ProjectNodeVm project:
                 project.IsExpanded = !project.IsExpanded;
+                return;
+            case NewItemNodeVm:
+                _ = NewItemCommand.ExecuteAsync(node);
                 return;
             default:
                 RequestContentFocus(TargetOf(node));
@@ -1286,6 +1302,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ListNodeVm list => list,
         ItemNodeVm item => item.List,
+        NewItemNodeVm placeholder => placeholder.List,
         ProjectNodeVm project => project.Children.OfType<ListNodeVm>().FirstOrDefault(),
         _ => null,
     };

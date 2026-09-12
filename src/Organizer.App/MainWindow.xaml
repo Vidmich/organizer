@@ -266,10 +266,49 @@
                 </TreeViewItem>
             </DataTemplate>
 
+            <!--  "+ New note" under a list without items; a click runs NewItemCommand for the list (see MainViewModel.Open).  -->
+            <DataTemplate x:Key="NewItemTemplate" x:DataType="vm:NewItemNodeVm">
+                <TreeViewItem
+                    CanDrag="False"
+                    Loaded="TreeItem_Loaded"
+                    ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                    <TreeViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewItemCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Ctrl+N"
+                                Text="{x:Bind Name, Mode=OneWay}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            FontSize="14"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+
             <local:TreeNodeTemplateSelector
                 x:Key="NodeTemplateSelector"
                 ItemTemplate="{StaticResource ItemTemplate}"
                 ListTemplate="{StaticResource ListTemplate}"
+                NewItemTemplate="{StaticResource NewItemTemplate}"
                 ProjectTemplate="{StaticResource ProjectTemplate}" />
         </Grid.Resources>
 

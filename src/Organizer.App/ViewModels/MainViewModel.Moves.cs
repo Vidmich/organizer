@@ -240,6 +240,9 @@ public sealed partial class MainViewModel
             case ListNodeVm l when !ReferenceEquals(l.Model, source):
                 return new DropPlan($"Move {what} to {l.Model}", () => DropItemsAsync(items, l.Model));
 
+            case NewItemNodeVm n when !ReferenceEquals(n.List.Model, source):
+                return new DropPlan($"Move {what} to {n.List.Model}", () => DropItemsAsync(items, n.List.Model));
+
             case ItemNodeVm n when !payload.Contains(n.Model):
                 return ReferenceEquals(n.List.Model, source)
                     ? new DropPlan($"Move {what} before '{n.Name}'", () => DropItemsAsync(items, source, n.Model))
@@ -335,7 +338,8 @@ public sealed partial class MainViewModel
         _ => "note",
     };
 
-    private static string NounOf(ListType type) => type switch
+    /// <summary>Singular noun for the items of a list type ("issue", "task", "note").</summary>
+    internal static string NounOf(ListType type) => type switch
     {
         ListType.Issues => "issue",
         ListType.Tasks => "task",
