@@ -10,6 +10,25 @@
 
     <Grid x:Name="Root" KeyboardAcceleratorPlacementMode="Hidden">
         <Grid.Resources>
+            <!--  Tag chips after an item's name (outlined, like tags on the list pages)  -->
+            <DataTemplate x:Key="TreeTagChipTemplate" x:DataType="x:String">
+                <Border
+                    Margin="0,0,4,0"
+                    Padding="6,0"
+                    VerticalAlignment="Center"
+                    BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="9">
+                    <TextBlock
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind}" />
+                </Border>
+            </DataTemplate>
+            <ItemsPanelTemplate x:Key="TreeChipPanel">
+                <StackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+
             <!--  Project → List → Item templates. Commands live on the node's Owner (MainViewModel).  -->
             <DataTemplate x:Key="ProjectTemplate" x:DataType="vm:ProjectNodeVm">
                 <TreeViewItem
@@ -365,12 +384,25 @@
                             FontSize="14"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Glyph="{x:Bind Glyph, Mode=OneWay}" />
-                        <TextBlock
+                        <!--  Title trims, the tag chips keep their place at the right of the row (the pane is narrow)  -->
+                        <Grid
                             Grid.Column="1"
-                            VerticalAlignment="Center"
-                            Text="{x:Bind Name, Mode=OneWay}"
-                            TextTrimming="CharacterEllipsis"
-                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}" />
+                            ColumnDefinitions="*,Auto"
+                            ColumnSpacing="6"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Text="{x:Bind Name, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis" />
+                            <ItemsControl
+                                Grid.Column="1"
+                                MaxWidth="130"
+                                VerticalAlignment="Center"
+                                ItemTemplate="{StaticResource TreeTagChipTemplate}"
+                                ItemsPanel="{StaticResource TreeChipPanel}"
+                                ItemsSource="{x:Bind Tags, Mode=OneWay}"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
+                        </Grid>
                         <TextBox
                             Grid.Column="1"
                             KeyDown="RenameBox_KeyDown"

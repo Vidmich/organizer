@@ -410,10 +410,18 @@ public sealed class ItemNodeVm : TreeNodeViewModel
 
     public override string Tooltip => $"#{Model.Id} · {Model.Title}\n{Model.FilePath}";
 
+    /// <summary>The item's tags, shown as chips after the name like on the list pages.</summary>
+    public IReadOnlyList<string> Tags { get; private set; } = [];
+
+    public bool HasTags => Tags.Count > 0;
+
     public override void Refresh()
     {
         Name = Model.Title.Length == 0 ? $"#{Model.Id}" : Model.Title;
         Glyph = TreeGlyphs.ForItem(Model);
+        Tags = Model.Tags.ToArray();
+        OnPropertyChanged(nameof(Tags));
+        OnPropertyChanged(nameof(HasTags));
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(Link));
         OnPropertyChanged(nameof(CanHoldItems));
