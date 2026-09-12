@@ -54,9 +54,13 @@ everything. Uninstalling the package leaves those folders alone.
 ## MCP server
 
 Settings ▸ MCP server turns on a Streamable HTTP MCP endpoint at `http://localhost:8765/mcp`
-(port configurable; localhost only). It exposes the open data folder with tools for projects,
-lists and items (`list_projects`, `create_item`, `update_item`, `move_item`, `search`, …), and a
-`GET /health` endpoint. Client configuration (Claude Desktop, Claude Code, Cursor and other
+(port configurable; localhost only). It exposes the open data folder with one set of tools per
+kind — projects (`list_projects`, `get_project`, `create_/rename_/delete_project`), the lists of
+each kind (`list_/create_/rename_/delete_issue_list`, `…_task_list`, `…_note_list`), issues
+(`list_issues`, `search_issues`, `get_/create_/update_/delete_issue`, `set_issue_status`),
+milestones and tasks (`list_/get_/create_/update_/delete_milestone`, `…_task`; tasks may belong
+to a milestone), notes (`list_/get_/create_/update_/delete_note`; notes nest like folders) — plus
+`search` across everything, `move_item`, and a `GET /health` endpoint. Client configuration (Claude Desktop, Claude Code, Cursor and other
 `mcpServers`-style clients; the settings page has a copy button for it):
 
 ```json

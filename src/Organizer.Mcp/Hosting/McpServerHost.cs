@@ -236,8 +236,10 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
     private const string ServerInstructions =
         "Organizer keeps projects, each with lists of type issues, tasks or notes, each list holding numbered items. " +
         "Address projects and lists by name and items by their id within a list (the default project is 'No project'). " +
-        "Call list_projects first to see what exists; list_items and search find items; create_/update_/delete_/move_item change them. " +
-        "Item bodies are Markdown.";
+        "Call list_projects first to see what exists. Each kind has its own tools: list_/search_/get_/create_/update_/delete_issue (+ set_issue_status), " +
+        "list_/get_/create_/update_/delete_milestone and _task (tasks may belong to a milestone), list_/get_/create_/update_/delete_note (notes nest: a note holding notes is a folder), " +
+        "and list_/create_/rename_/delete_issue_list, _task_list, _note_list for the lists themselves. " +
+        "search looks across everything; move_item moves any item to another list. Item bodies are Markdown.";
 
     /// <summary>Body of <c>GET /health</c>.</summary>
     internal sealed record HealthReport(string Status, string Version, string? DataPath, int Projects);

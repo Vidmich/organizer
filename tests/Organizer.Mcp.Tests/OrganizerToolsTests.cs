@@ -31,10 +31,15 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
 {
     private static readonly string[] ExpectedTools =
     [
-        "list_projects", "create_project", "rename_project", "delete_project",
-        "create_list", "rename_list", "delete_list",
-        "list_items", "get_item", "create_item", "update_item", "delete_item", "move_item",
-        "search",
+        "list_projects", "get_project", "create_project", "rename_project", "delete_project",
+        "list_issue_lists", "create_issue_list", "rename_issue_list", "delete_issue_list",
+        "list_task_lists", "create_task_list", "rename_task_list", "delete_task_list",
+        "list_note_lists", "create_note_list", "rename_note_list", "delete_note_list",
+        "list_issues", "search_issues", "get_issue", "create_issue", "update_issue", "set_issue_status", "delete_issue",
+        "list_milestones", "get_milestone", "create_milestone", "update_milestone", "delete_milestone",
+        "list_tasks", "get_task", "create_task", "update_task", "delete_task",
+        "list_notes", "get_note", "create_note", "update_note", "delete_note",
+        "move_item", "search",
     ];
 
     private readonly ToolsFixture _f;
@@ -50,14 +55,16 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
 
     private Task<string> CallForError(string tool, object? args = null) => McpTestHost.CallForErrorAsync(Client, tool, args);
 
-    /// <summary>Creates a project with one list of each type and returns the project name.</summary>
+    private static IEnumerable<string?> Titles(JsonElement page) => page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString());
+
+    /// <summary>Creates a project with one list of each type ("Bugs", "Todo", "Notes") and returns the project name.</summary>
     private async Task<string> NewProject(string suffix)
     {
         string name = $"P {suffix} {Guid.NewGuid():N}"[..24];
         await Call("create_project", new { name });
-        await Call("create_list", new { project = name, name = "Bugs", type = "issues" });
-        await Call("create_list", new { project = name, name = "Todo", type = "tasks" });
-        await Call("create_list", new { project = name, name = "Notes", type = "notes" });
+        await Call("create_issue_list", new { project = name, name = "Bugs" });
+        await Call("create_task_list", new { project = name, name = "Todo" });
+        await Call("create_note_list", new { project = name, name = "Notes" });
         return name;
     }
 
@@ -83,18 +90,18 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
             }
         }
 
-        McpClientTool createItem = tools.Single(t => t.Name == "create_item");
-        createItem.JsonSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString())
+        McpClientTool createIssue = tools.Single(t => t.Name == "create_issue");
+        createIssue.JsonSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString())
             .Should().BeEquivalentTo(["project", "list", "title"]);
-        McpClientTool listProjects = tools.Single(t => t.Name == "list_projects");
-        listProjects.ProtocolTool.Annotations!.ReadOnlyHint.Should().BeTrue();
+        tools.Single(t => t.Name == "list_projects").ProtocolTool.Annotations!.ReadOnlyHint.Should().BeTrue();
         tools.Single(t => t.Name == "delete_project").ProtocolTool.Annotations!.DestructiveHint.Should().BeTrue();
+        tools.Single(t => t.Name == "set_issue_status").ProtocolTool.Annotations!.DestructiveHint.Should().BeFalse();
     }
 
     [Fact]
     public async Task Server_advertises_instructions_and_the_item_resource_template()
     {
-        Client.ServerInstructions.Should().Contain("list_projects");
+        Client.ServerInstructions.Should().Contain("list_projects").And.Contain("set_issue_status");
 
         IList<McpClientResourceTemplate> templates = await Client.ListResourceTemplatesAsync();
 
@@ -104,9 +111,11 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     // ---------------------------------------------------------------- projects
 
     [Fact]
-    public async Task List_projects_returns_default_first_with_lists()
+    public async Task List_and_get_project_return_lists_with_counts()
     {
         string name = await NewProject("list");
+        await Call("create_issue", new { project = name, list = "Bugs", title = "Open one" });
+        await Call("create_issue", new { project = name, list = "Bugs", title = "Closed one", status = "closed" });
 
         JsonElement projects = await Call("list_projects");
 
@@ -116,7 +125,14 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         JsonElement mine = projects.EnumerateArray().Single(p => p.GetProperty("name").GetString() == name);
         mine.GetProperty("isDefault").GetBoolean().Should().BeFalse();
         mine.GetProperty("lists").EnumerateArray().Select(l => (l.GetProperty("name").GetString(), l.GetProperty("type").GetString(), l.GetProperty("itemCount").GetInt32()))
-            .Should().BeEquivalentTo([("Bugs", "issues", 0), ("Todo", "tasks", 0), ("Notes", "notes", 0)]);
+            .Should().BeEquivalentTo([("Bugs", "issues", 2), ("Todo", "tasks", 0), ("Notes", "notes", 0)]);
+
+        JsonElement one = await Call("get_project", new { project = name });
+        one.GetProperty("path").GetString().Should().Be(_f.Server.Folder.Sub(name));
+        JsonElement bugs = one.GetProperty("lists").EnumerateArray().Single(l => l.GetProperty("name").GetString() == "Bugs");
+        bugs.GetProperty("openCount").GetInt32().Should().Be(1);
+        one.GetProperty("lists").EnumerateArray().Single(l => l.GetProperty("name").GetString() == "Notes").TryGetProperty("openCount", out _).Should().BeFalse("notes are neither open nor done");
+        (await CallForError("get_project", new { project = "Nope" })).Should().Be("Project 'Nope' not found.");
     }
 
     [Fact]
@@ -129,14 +145,14 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         Directory.Exists(_f.Server.Folder.Sub(name)).Should().BeTrue();
 
         string renamed = name + " v2";
-        (await Call("rename_project", new { name, newName = renamed })).GetProperty("name").GetString().Should().Be(renamed);
+        (await Call("rename_project", new { project = name, newName = renamed })).GetProperty("name").GetString().Should().Be(renamed);
         Directory.Exists(_f.Server.Folder.Sub(renamed)).Should().BeTrue();
         Directory.Exists(_f.Server.Folder.Sub(name)).Should().BeFalse();
 
-        (await CallForError("delete_project", new { name = renamed })).Should().Contain("confirm: true");
+        (await CallForError("delete_project", new { project = renamed })).Should().Contain("confirm: true");
         Directory.Exists(_f.Server.Folder.Sub(renamed)).Should().BeTrue();
 
-        JsonElement ok = await Call("delete_project", new { name = renamed, confirm = true });
+        JsonElement ok = await Call("delete_project", new { project = renamed, confirm = true });
         ok.GetProperty("ok").GetBoolean().Should().BeTrue();
         Directory.Exists(_f.Server.Folder.Sub(renamed)).Should().BeFalse();
         _f.Server.Repository.FindProject(renamed).Should().BeNull();
@@ -145,9 +161,9 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     [Fact]
     public async Task Project_errors_carry_clear_messages()
     {
-        (await CallForError("rename_project", new { name = "Nope", newName = "X" })).Should().Be("Project 'Nope' not found.");
-        (await CallForError("rename_project", new { name = Project.DefaultName, newName = "X" })).Should().Contain("cannot be renamed");
-        (await CallForError("delete_project", new { name = Project.DefaultName, confirm = true })).Should().Contain("cannot be deleted");
+        (await CallForError("rename_project", new { project = "Nope", newName = "X" })).Should().Be("Project 'Nope' not found.");
+        (await CallForError("rename_project", new { project = Project.DefaultName, newName = "X" })).Should().Contain("cannot be renamed");
+        (await CallForError("delete_project", new { project = Project.DefaultName, confirm = true })).Should().Contain("cannot be deleted");
         (await CallForError("create_project", new { name = "" })).Should().Be("Parameter 'name' is required.");
         (await CallForError("create_project", new { name = "a/b" })).Should().Contain("path separators");
         (await CallForError("create_project", new { name = Project.DefaultName })).Should().Contain("already exists");
@@ -156,34 +172,39 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     // ---------------------------------------------------------------- lists
 
     [Fact]
-    public async Task Create_list_validates_type_and_duplicates()
+    public async Task Typed_list_tools_create_rename_delete_and_check_the_kind()
     {
         string project = await NewProject("lists");
 
-        (await CallForError("create_list", new { project, name = "X", type = "things" })).Should().Contain("not a valid type").And.Contain("issues, tasks, notes");
-        (await CallForError("create_list", new { project, name = "bugs", type = "issues" })).Should().Contain("already exists");
-        (await CallForError("create_list", new { project = "Nope", name = "X", type = "notes" })).Should().Be("Project 'Nope' not found.");
+        (await CallForError("create_issue_list", new { project, name = "bugs" })).Should().Contain("already exists");
+        (await CallForError("create_note_list", new { project = "Nope", name = "X" })).Should().Be("Project 'Nope' not found.");
 
-        JsonElement renamed = await Call("rename_list", new { project, name = "Notes", newName = "Ideas" });
+        JsonElement issueLists = await Call("list_issue_lists", new { project });
+        issueLists.EnumerateArray().Select(l => l.GetProperty("name").GetString()).Should().Equal("Bugs");
+        (await Call("list_task_lists", new { project })).EnumerateArray().Select(l => l.GetProperty("type").GetString()).Should().Equal("tasks");
+        (await Call("list_note_lists", new { project })).EnumerateArray().Select(l => l.GetProperty("name").GetString()).Should().Equal("Notes");
+
+        JsonElement renamed = await Call("rename_note_list", new { project, list = "Notes", newName = "Ideas" });
         renamed.GetProperty("name").GetString().Should().Be("Ideas");
         Directory.Exists(_f.Server.Folder.Sub(project, "Ideas")).Should().BeTrue();
 
-        (await CallForError("delete_list", new { project, name = "Ideas", confirm = false })).Should().Contain("confirm: true");
-        (await Call("delete_list", new { project, name = "Ideas", confirm = true })).GetProperty("ok").GetBoolean().Should().BeTrue();
+        (await CallForError("rename_issue_list", new { project, list = "Ideas", newName = "X" })).Should().Be($"List '{project}/Ideas' holds notes, not issues; use the notes tools for it.");
+        (await CallForError("delete_note_list", new { project, list = "Ideas", confirm = false })).Should().Contain("confirm: true");
+        (await Call("delete_note_list", new { project, list = "Ideas", confirm = true })).GetProperty("ok").GetBoolean().Should().BeTrue();
         Directory.Exists(_f.Server.Folder.Sub(project, "Ideas")).Should().BeFalse();
-        (await CallForError("delete_list", new { project, name = "Ideas", confirm = true })).Should().Be($"List 'Ideas' not found in project '{project}'.");
+        (await CallForError("delete_note_list", new { project, list = "Ideas", confirm = true })).Should().Be($"List 'Ideas' not found in project '{project}'.");
     }
 
-    // ---------------------------------------------------------------- items
+    // ---------------------------------------------------------------- issues
 
     [Fact]
-    public async Task Create_item_writes_the_file_and_shows_up_in_the_repository()
+    public async Task Create_issue_writes_the_file_and_shows_up_in_the_repository()
     {
         string project = await NewProject("create");
         var changes = new List<ChangeKind>();
         _f.Server.Repository.Changed += (_, e) => changes.Add(e.Kind);
 
-        JsonElement item = await Call("create_item", new
+        JsonElement item = await Call("create_issue", new
         {
             project,
             list = "Bugs",
@@ -196,11 +217,11 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         });
 
         item.GetProperty("id").GetInt32().Should().Be(1);
-        item.GetProperty("type").GetString().Should().Be("issues");
+        item.GetProperty("kind").GetString().Should().Be("issue");
         item.GetProperty("status").GetString().Should().Be("in-progress");
         item.GetProperty("priority").GetString().Should().Be("high");
         item.GetProperty("labels").EnumerateArray().Select(l => l.GetString()).Should().Equal("ui", "crash");
-        item.TryGetProperty("body", out _).Should().BeFalse("create_item returns the summary");
+        item.TryGetProperty("body", out _).Should().BeFalse("create_issue returns the summary");
         item.TryGetProperty("done", out _).Should().BeFalse("issues have no task fields");
         string path = item.GetProperty("filePath").GetString()!;
         path.Should().Be(_f.Server.Folder.Sub(project, "Bugs", "0001-crash-on-start.md"));
@@ -209,131 +230,195 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         file.Should().StartWith("---\n").And.Contain("status: in-progress").And.Contain("priority: high").And.Contain("Steps:\n1. open\n2. boom");
         changes.Should().Contain(ChangeKind.ItemAdded);
 
-        JsonElement full = await Call("get_item", new { project, list = "Bugs", id = 1 });
+        JsonElement full = await Call("get_issue", new { project, list = "Bugs", id = 1 });
         full.GetProperty("body").GetString().Should().Be("Steps:\n1. open\n2. boom");
         full.GetProperty("filePath").GetString().Should().Be(path);
         full.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).Should().Equal("v1");
     }
 
     [Fact]
-    public async Task Create_task_with_due_parent_and_milestone()
+    public async Task Kind_specific_tools_refuse_lists_of_another_kind()
     {
-        string project = await NewProject("task");
-        JsonElement milestone = await Call("create_item", new { project, list = "Todo", title = "Release", isMilestone = true });
+        string project = await NewProject("kinds");
+
+        (await CallForError("create_issue", new { project, list = "Todo", title = "X" })).Should().Be($"List '{project}/Todo' holds tasks, not issues; use the tasks tools for it.");
+        (await CallForError("create_task", new { project, list = "Bugs", title = "X" })).Should().Be($"List '{project}/Bugs' holds issues, not tasks; use the issues tools for it.");
+        (await CallForError("list_notes", new { project, list = "Bugs" })).Should().Contain("holds issues, not notes");
+        (await CallForError("create_issue", new { project, list = "Bugs", title = "X", status = "done" })).Should().Contain("not a valid status").And.Contain("open, in-progress, resolved, closed");
+        (await CallForError("create_issue", new { project, list = "Bugs", title = "" })).Should().Be("Parameter 'title' is required.");
+        (await CallForError("create_issue", new { project, list = "Missing", title = "X" })).Should().Be($"List 'Missing' not found in project '{project}'.");
+        Directory.GetFiles(_f.Server.Folder.Sub(project, "Bugs"), "0*.md").Should().BeEmpty("nothing was created");
+    }
+
+    [Fact]
+    public async Task Update_issue_changes_only_the_given_fields_and_status_has_its_own_tool()
+    {
+        string project = await NewProject("update");
+        await Call("create_issue", new { project, list = "Bugs", title = "Old title", body = "Body", status = "open", priority = "critical", labels = new[] { "a" }, tags = new[] { "t" } });
+
+        JsonElement updated = await Call("update_issue", new { project, list = "Bugs", id = 1, labels = Array.Empty<string>(), priority = "low" });
+
+        updated.GetProperty("title").GetString().Should().Be("Old title");
+        updated.GetProperty("status").GetString().Should().Be("open");
+        updated.GetProperty("priority").GetString().Should().Be("low");
+        updated.GetProperty("labels").GetArrayLength().Should().Be(0);
+        updated.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).Should().Equal("t");
+        (await Call("get_issue", new { project, list = "Bugs", id = 1 })).GetProperty("body").GetString().Should().Be("Body");
+
+        JsonElement resolved = await Call("set_issue_status", new { project, list = "Bugs", id = 1, status = "resolved" });
+        resolved.GetProperty("status").GetString().Should().Be("resolved");
+        File.ReadAllText(resolved.GetProperty("filePath").GetString()!).Should().Contain("status: resolved");
+        (await CallForError("set_issue_status", new { project, list = "Bugs", id = 1, status = "nope" })).Should().Contain("not a valid status");
+        (await CallForError("update_issue", new { project, list = "Bugs", id = 1, title = "" })).Should().Be("Parameter 'title' is required.");
+        (await CallForError("update_issue", new { project, list = "Bugs", id = 9 })).Should().Be($"Item #9 not found in list '{project}/Bugs'.");
+    }
+
+    [Fact]
+    public async Task List_and_search_issues_filter_and_page_across_lists()
+    {
+        string project = await NewProject("filter");
+        await Call("create_issue", new { project, list = "Bugs", title = "One", status = "open", priority = "high", labels = new[] { "ui" }, body = "the login form crashes" });
+        await Call("create_issue", new { project, list = "Bugs", title = "Two", status = "closed", priority = "low", labels = new[] { "UI", "db" }, tags = new[] { "v2" } });
+        await Call("create_issue", new { project, list = "Bugs", title = "Three", status = "open", priority = "low", body = "login is slow" });
+        await Call("create_issue_list", new { project, name = "Ideas" });
+        await Call("create_issue", new { project, list = "Ideas", title = "Four", body = "a crash of another kind" });
+
+        JsonElement all = await Call("list_issues", new { project, list = "Bugs" });
+        all.GetProperty("total").GetInt32().Should().Be(3);
+        all.GetProperty("kind").GetString().Should().Be("issue");
+        Titles(all).Should().Equal("One", "Two", "Three");
+        all.GetProperty("items")[0].TryGetProperty("body", out _).Should().BeFalse("bodies are omitted by default");
+
+        JsonElement everywhere = await Call("list_issues", new { project });
+        everywhere.GetProperty("total").GetInt32().Should().Be(4);
+        everywhere.TryGetProperty("list", out _).Should().BeFalse("the page spans every issue list");
+        everywhere.GetProperty("items")[3].GetProperty("list").GetString().Should().Be("Ideas");
+
+        JsonElement withBody = await Call("list_issues", new { project, list = "Bugs", includeBody = true, limit = 1 });
+        withBody.GetProperty("items")[0].GetProperty("body").GetString().Should().Be("the login form crashes");
+        withBody.GetProperty("items").GetArrayLength().Should().Be(1);
+        withBody.GetProperty("total").GetInt32().Should().Be(3);
+
+        JsonElement page = await Call("list_issues", new { project, list = "Bugs", limit = 1, offset = 1 });
+        Titles(page).Should().Equal("Two");
+        page.GetProperty("offset").GetInt32().Should().Be(1);
+
+        Titles(await Call("list_issues", new { project, list = "Bugs", status = "open" })).Should().Equal("One", "Three");
+        Titles(await Call("list_issues", new { project, list = "Bugs", priority = "low" })).Should().Equal("Two", "Three");
+        Titles(await Call("list_issues", new { project, label = "ui" })).Should().Equal("One", "Two");
+        Titles(await Call("list_issues", new { project, tag = "V2" })).Should().Equal("Two");
+        Titles(await Call("list_issues", new { project, list = "Bugs", status = "open", priority = "low" })).Should().Equal("Three");
+        (await CallForError("list_issues", new { project, list = "Bugs", status = "weird" })).Should().Contain("not a valid status");
+
+        Titles(await Call("search_issues", new { project, text = "login" })).Should().Equal("One", "Three");
+        Titles(await Call("search_issues", new { project, text = "crash" })).Should().Equal("One", "Four");
+        Titles(await Call("search_issues", new { project, list = "Bugs", text = "crash" })).Should().Equal("One");
+        Titles(await Call("search_issues", new { project, body = "crash", status = "open" })).Should().Equal("One", "Four");
+        Titles(await Call("search_issues", new { project, title = "t" })).Should().Equal("Two", "Three");
+        Titles(await Call("search_issues", new { project, text = "login", label = "ui" })).Should().Equal("One");
+        Titles(await Call("search_issues", new { project, text = "#2" })).Should().Equal("Two");
+        (await Call("search_issues", new { project, text = "nothing-like-this" })).GetProperty("total").GetInt32().Should().Be(0);
+    }
+
+    // ---------------------------------------------------------------- milestones & tasks
+
+    [Fact]
+    public async Task Milestones_group_tasks()
+    {
+        string project = await NewProject("ms");
+        JsonElement milestone = await Call("create_milestone", new { project, list = "Todo", title = "Release", due = "2026-12-01" });
+        milestone.GetProperty("kind").GetString().Should().Be("milestone");
         milestone.GetProperty("isMilestone").GetBoolean().Should().BeTrue();
+        milestone.GetProperty("taskCount").GetInt32().Should().Be(0);
 
-        JsonElement task = await Call("create_item", new { project, list = "Todo", title = "Write notes", due = "2026-10-01", parent = 1, done = true, priority = "low" });
-
+        JsonElement task = await Call("create_task", new { project, list = "Todo", title = "Write notes", due = "2026-10-01", milestone = 1, done = true, priority = "low", tags = new[] { "docs" } });
         task.GetProperty("id").GetInt32().Should().Be(2);
+        task.GetProperty("kind").GetString().Should().Be("task");
         task.GetProperty("due").GetString().Should().Be("2026-10-01");
         task.GetProperty("parent").GetInt32().Should().Be(1);
         task.GetProperty("done").GetBoolean().Should().BeTrue();
         task.GetProperty("priority").GetString().Should().Be("low");
         task.TryGetProperty("status", out _).Should().BeFalse();
+        await Call("create_task", new { project, list = "Todo", title = "Loose" });
+        await Call("create_task", new { project, list = "Todo", title = "Also scheduled", milestone = 1 });
 
-        (await CallForError("create_item", new { project, list = "Todo", title = "X", due = "next week" })).Should().Contain("yyyy-MM-dd");
-        (await CallForError("create_item", new { project, list = "Todo", title = "X", parent = 99 })).Should().Be($"Parent #99 not found in list '{project}/Todo'.");
+        JsonElement got = await Call("get_milestone", new { project, list = "Todo", id = 1 });
+        got.GetProperty("taskCount").GetInt32().Should().Be(2);
+        got.GetProperty("doneTaskCount").GetInt32().Should().Be(1);
+        Titles(await Call("list_milestones", new { project })).Should().Equal("Release");
+        Titles(await Call("list_tasks", new { project, list = "Todo" })).Should().Equal("Write notes", "Loose", "Also scheduled");
+        Titles(await Call("list_tasks", new { project, milestone = 1 })).Should().Equal("Write notes", "Also scheduled");
+        Titles(await Call("list_tasks", new { project, milestone = 0 })).Should().Equal("Loose");
+        Titles(await Call("list_tasks", new { project, done = false })).Should().Equal("Loose", "Also scheduled");
+        Titles(await Call("list_tasks", new { project, tag = "docs" })).Should().Equal("Write notes");
+
+        (await CallForError("get_task", new { project, list = "Todo", id = 1 })).Should().Be($"#1 in '{project}/Todo' is a milestone, not a task; use the *_milestone tools for it.");
+        (await CallForError("get_milestone", new { project, list = "Todo", id = 2 })).Should().Be($"#2 in '{project}/Todo' is a task, not a milestone; use the *_task tools for it.");
+        (await CallForError("create_task", new { project, list = "Todo", title = "X", due = "next week" })).Should().Contain("yyyy-MM-dd");
+        (await CallForError("create_task", new { project, list = "Todo", title = "X", milestone = 99 })).Should().Be($"Milestone #99 not found in list '{project}/Todo'.");
+        (await CallForError("create_task", new { project, list = "Todo", title = "X", milestone = 3 })).Should().Be($"#3 in '{project}/Todo' is not a milestone.");
+
+        JsonElement cleared = await Call("update_task", new { project, list = "Todo", id = 2, due = "", milestone = 0, done = false });
+        cleared.TryGetProperty("due", out _).Should().BeFalse();
+        cleared.TryGetProperty("parent", out _).Should().BeFalse();
+        cleared.GetProperty("done").GetBoolean().Should().BeFalse();
+        (await Call("update_milestone", new { project, list = "Todo", id = 1, done = true, title = "Release 1.0" })).GetProperty("title").GetString().Should().Be("Release 1.0");
+        Titles(await Call("list_milestones", new { project, done = true })).Should().Equal("Release 1.0");
+
+        (await Call("delete_milestone", new { project, list = "Todo", id = 1 })).GetProperty("ok").GetBoolean().Should().BeTrue();
+        (await Call("get_task", new { project, list = "Todo", id = 4 })).TryGetProperty("parent", out _).Should().BeFalse("its milestone is gone");
+        (await Call("delete_task", new { project, list = "Todo", id = 4 })).GetProperty("ok").GetBoolean().Should().BeTrue();
+        (await CallForError("delete_task", new { project, list = "Todo", id = 4 })).Should().Be($"Item #4 not found in list '{project}/Todo'.");
     }
 
-    [Fact]
-    public async Task Type_specific_fields_are_rejected_on_the_wrong_list_type()
-    {
-        string project = await NewProject("types");
-
-        (await CallForError("create_item", new { project, list = "Todo", title = "X", status = "open" })).Should().Be($"Field 'status' applies to issues only; list '{project}/Todo' has type tasks.");
-        (await CallForError("create_item", new { project, list = "Bugs", title = "X", done = true })).Should().Be($"Field 'done' applies to tasks only; list '{project}/Bugs' has type issues.");
-        (await CallForError("create_item", new { project, list = "Notes", title = "X", priority = "high" })).Should().Contain("applies to issues and tasks only");
-        (await CallForError("create_item", new { project, list = "Bugs", title = "X", status = "done" })).Should().Contain("not a valid status").And.Contain("open, in-progress, resolved, closed");
-        (await CallForError("create_item", new { project, list = "Bugs", title = "" })).Should().Be("Parameter 'title' is required.");
-        (await CallForError("create_item", new { project, list = "Missing", title = "X" })).Should().Be($"List 'Missing' not found in project '{project}'.");
-        Directory.GetFiles(_f.Server.Folder.Sub(project, "Bugs"), "0*.md").Should().BeEmpty("nothing was created");
-    }
-
-    [Fact]
-    public async Task Update_item_changes_only_the_given_fields()
-    {
-        string project = await NewProject("update");
-        await Call("create_item", new { project, list = "Bugs", title = "Old title", body = "Body", status = "open", priority = "critical", labels = new[] { "a" }, tags = new[] { "t" } });
-
-        JsonElement updated = await Call("update_item", new { project, list = "Bugs", id = 1, patch = new { status = "resolved", labels = Array.Empty<string>() } });
-
-        updated.GetProperty("title").GetString().Should().Be("Old title");
-        updated.GetProperty("status").GetString().Should().Be("resolved");
-        updated.GetProperty("priority").GetString().Should().Be("critical");
-        updated.GetProperty("labels").GetArrayLength().Should().Be(0);
-        updated.GetProperty("tags").EnumerateArray().Select(t => t.GetString()).Should().Equal("t");
-        JsonElement full = await Call("get_item", new { project, list = "Bugs", id = 1 });
-        full.GetProperty("body").GetString().Should().Be("Body");
-        File.ReadAllText(full.GetProperty("filePath").GetString()!).Should().Contain("status: resolved");
-
-        JsonElement retitled = await Call("update_item", new { project, list = "Bugs", id = 1, patch = new { title = "New title", body = "New body" } });
-        retitled.GetProperty("filePath").GetString().Should().EndWith("0001-new-title.md");
-        File.Exists(_f.Server.Folder.Sub(project, "Bugs", "0001-old-title.md")).Should().BeFalse();
-
-        (await CallForError("update_item", new { project, list = "Bugs", id = 1, patch = new { done = true } })).Should().Contain("applies to tasks only");
-        (await CallForError("update_item", new { project, list = "Bugs", id = 7, patch = new { title = "x" } })).Should().Be($"Item #7 not found in list '{project}/Bugs'.");
-        (await CallForError("update_item", new { project, list = "Bugs", id = 1, patch = new { title = "" } })).Should().Be("Parameter 'title' is required.");
-    }
+    // ---------------------------------------------------------------- notes
 
     [Fact]
     public async Task Notes_nest_under_notes()
     {
         string project = await NewProject("nest");
-        await Call("create_item", new { project, list = "Notes", title = "Recipes" });
-        JsonElement child = await Call("create_item", new { project, list = "Notes", title = "Pancakes", parent = 1 });
+        await Call("create_note", new { project, list = "Notes", title = "Recipes" });
+        JsonElement child = await Call("create_note", new { project, list = "Notes", title = "Pancakes", parent = 1 });
+        child.GetProperty("kind").GetString().Should().Be("note");
         child.GetProperty("parent").GetInt32().Should().Be(1);
+        child.GetProperty("depth").GetInt32().Should().Be(1);
         child.TryGetProperty("isMilestone", out _).Should().BeFalse();
+        JsonElement grandChild = await Call("create_note", new { project, list = "Notes", title = "Vegan", parent = 2 });
+        grandChild.GetProperty("depth").GetInt32().Should().Be(2);
+        await Call("create_note", new { project, list = "Notes", title = "Loose", tags = new[] { "misc" } });
 
-        JsonElement grandChild = await Call("create_item", new { project, list = "Notes", title = "Vegan", parent = 2 });
-        grandChild.GetProperty("parent").GetInt32().Should().Be(2);
+        JsonElement tree = await Call("list_notes", new { project, list = "Notes" });
+        Titles(tree).Should().Equal("Recipes", "Pancakes", "Vegan", "Loose");
+        tree.GetProperty("items").EnumerateArray().Select(n => n.GetProperty("depth").GetInt32()).Should().Equal(0, 1, 2, 0);
+        Titles(await Call("list_notes", new { project, parent = 0 })).Should().Equal("Recipes", "Loose");
+        Titles(await Call("list_notes", new { project, parent = 1 })).Should().Equal("Pancakes");
+        Titles(await Call("list_notes", new { project, tag = "misc" })).Should().Equal("Loose");
 
-        (await CallForError("update_item", new { project, list = "Notes", id = 1, patch = new { parent = 3 } })).Should().Be("A note cannot be moved under one of its own sub-notes.");
-        (await CallForError("update_item", new { project, list = "Notes", id = 1, patch = new { parent = 1 } })).Should().Be("A note cannot be its own parent.");
-        (await CallForError("create_item", new { project, list = "Notes", title = "X", parent = 99 })).Should().Be($"Parent #99 not found in list '{project}/Notes'.");
-        (await CallForError("create_item", new { project, list = "Bugs", title = "X", parent = 1 })).Should().Contain("applies to tasks and notes only");
+        (await CallForError("update_note", new { project, list = "Notes", id = 1, parent = 3 })).Should().Be("A note cannot be moved under one of its own sub-notes.");
+        (await CallForError("update_note", new { project, list = "Notes", id = 1, parent = 1 })).Should().Be("A note cannot be its own parent note.");
+        (await CallForError("create_note", new { project, list = "Notes", title = "X", parent = 99 })).Should().Be($"Parent note #99 not found in list '{project}/Notes'.");
 
-        JsonElement top = await Call("update_item", new { project, list = "Notes", id = 3, patch = new { parent = 0 } });
+        JsonElement top = await Call("update_note", new { project, list = "Notes", id = 3, parent = 0 });
         top.TryGetProperty("parent", out _).Should().BeFalse();
-        (await Call("get_item", new { project, list = "Notes", id = 2 })).GetProperty("parent").GetInt32().Should().Be(1);
-    }
+        (await Call("get_note", new { project, list = "Notes", id = 2 })).GetProperty("parent").GetInt32().Should().Be(1);
 
-    [Fact]
-    public async Task Update_task_clears_due_and_parent()
-    {
-        string project = await NewProject("clear");
-        await Call("create_item", new { project, list = "Todo", title = "Milestone", isMilestone = true });
-        await Call("create_item", new { project, list = "Todo", title = "Task", due = "2026-01-02", parent = 1 });
-
-        JsonElement cleared = await Call("update_item", new { project, list = "Todo", id = 2, patch = new { due = "", parent = 0, done = true } });
-
-        cleared.TryGetProperty("due", out _).Should().BeFalse();
-        cleared.TryGetProperty("parent", out _).Should().BeFalse();
-        cleared.GetProperty("done").GetBoolean().Should().BeTrue();
-        (await CallForError("update_item", new { project, list = "Todo", id = 2, patch = new { parent = 2 } })).Should().Be("A task cannot be its own parent.");
-    }
-
-    [Fact]
-    public async Task Delete_item_removes_the_file()
-    {
-        string project = await NewProject("delete");
-        JsonElement item = await Call("create_item", new { project, list = "Notes", title = "Gone soon" });
+        JsonElement item = await Call("create_note", new { project, list = "Notes", title = "Gone soon" });
         string path = item.GetProperty("filePath").GetString()!;
-
-        JsonElement ok = await Call("delete_item", new { project, list = "Notes", id = 1 });
-
-        ok.GetProperty("ok").GetBoolean().Should().BeTrue();
+        (await Call("delete_note", new { project, list = "Notes", id = 5 })).GetProperty("ok").GetBoolean().Should().BeTrue();
         File.Exists(path).Should().BeFalse();
-        (await CallForError("delete_item", new { project, list = "Notes", id = 1 })).Should().Be($"Item #1 not found in list '{project}/Notes'.");
+        (await CallForError("delete_note", new { project, list = "Notes", id = 5 })).Should().Be($"Item #5 not found in list '{project}/Notes'.");
     }
+
+    // ---------------------------------------------------------------- across kinds
 
     [Fact]
     public async Task Move_item_assigns_a_new_id_and_converts_the_type()
     {
         string source = await NewProject("move-src");
         string target = await NewProject("move-dst");
-        await Call("create_item", new { project = source, list = "Todo", title = "Filler" });
-        await Call("create_item", new { project = target, list = "Bugs", title = "Existing bug" });
-        JsonElement task = await Call("create_item", new { project = source, list = "Todo", title = "Becomes a bug", body = "why", priority = "high", due = "2026-05-05" });
+        await Call("create_task", new { project = source, list = "Todo", title = "Filler" });
+        await Call("create_issue", new { project = target, list = "Bugs", title = "Existing bug" });
+        JsonElement task = await Call("create_task", new { project = source, list = "Todo", title = "Becomes a bug", body = "why", priority = "high", due = "2026-05-05" });
         string oldPath = task.GetProperty("filePath").GetString()!;
 
         JsonElement moved = await Call("move_item", new { project = source, list = "Todo", id = 2, targetProject = target, targetList = "Bugs" });
@@ -341,59 +426,16 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         moved.GetProperty("id").GetInt32().Should().Be(2, "the target list already had one item");
         moved.GetProperty("project").GetString().Should().Be(target);
         moved.GetProperty("list").GetString().Should().Be("Bugs");
-        moved.GetProperty("type").GetString().Should().Be("issues");
+        moved.GetProperty("kind").GetString().Should().Be("issue");
         moved.GetProperty("priority").GetString().Should().Be("high");
         moved.GetProperty("status").GetString().Should().Be("open");
         moved.TryGetProperty("due", out _).Should().BeFalse("issues have no due date");
         File.Exists(oldPath).Should().BeFalse();
         File.Exists(moved.GetProperty("filePath").GetString()!).Should().BeTrue();
-        (await Call("get_item", new { project = target, list = "Bugs", id = 2 })).GetProperty("body").GetString().Should().Be("why");
-        (await CallForError("get_item", new { project = source, list = "Todo", id = 2 })).Should().Contain("not found");
+        (await Call("get_issue", new { project = target, list = "Bugs", id = 2 })).GetProperty("body").GetString().Should().Be("why");
+        (await CallForError("get_task", new { project = source, list = "Todo", id = 2 })).Should().Contain("not found");
         (await CallForError("move_item", new { project = target, list = "Bugs", id = 2, targetProject = target, targetList = "Bugs" })).Should().Contain("already in list");
     }
-
-    [Fact]
-    public async Task List_items_filters_and_pages()
-    {
-        string project = await NewProject("filter");
-        await Call("create_item", new { project, list = "Bugs", title = "One", status = "open", priority = "high", labels = new[] { "ui" }, body = "b1" });
-        await Call("create_item", new { project, list = "Bugs", title = "Two", status = "closed", priority = "low", labels = new[] { "UI", "db" } });
-        await Call("create_item", new { project, list = "Bugs", title = "Three", status = "open", priority = "low" });
-
-        JsonElement all = await Call("list_items", new { project, list = "Bugs" });
-        all.GetProperty("total").GetInt32().Should().Be(3);
-        all.GetProperty("type").GetString().Should().Be("issues");
-        all.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().Equal("One", "Two", "Three");
-        all.GetProperty("items")[0].TryGetProperty("body", out _).Should().BeFalse("bodies are omitted by default");
-
-        JsonElement withBody = await Call("list_items", new { project, list = "Bugs", includeBody = true, limit = 1 });
-        withBody.GetProperty("items")[0].GetProperty("body").GetString().Should().Be("b1");
-        withBody.GetProperty("items").GetArrayLength().Should().Be(1);
-        withBody.GetProperty("total").GetInt32().Should().Be(3);
-
-        JsonElement page = await Call("list_items", new { project, list = "Bugs", limit = 1, offset = 1 });
-        page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString()).Should().Equal("Two");
-        page.GetProperty("offset").GetInt32().Should().Be(1);
-
-        Titles(await Call("list_items", new { project, list = "Bugs", status = "open" })).Should().Equal("One", "Three");
-        Titles(await Call("list_items", new { project, list = "Bugs", priority = "low" })).Should().Equal("Two", "Three");
-        Titles(await Call("list_items", new { project, list = "Bugs", label = "ui" })).Should().Equal("One", "Two");
-        Titles(await Call("list_items", new { project, list = "Bugs", status = "open", priority = "low" })).Should().Equal("Three");
-
-        await Call("create_item", new { project, list = "Todo", title = "Done", done = true });
-        await Call("create_item", new { project, list = "Todo", title = "Open" });
-        Titles(await Call("list_items", new { project, list = "Todo", done = true })).Should().Equal("Done");
-        Titles(await Call("list_items", new { project, list = "Todo", done = false })).Should().Equal("Open");
-
-        (await CallForError("list_items", new { project, list = "Todo", status = "open" })).Should().Contain("applies to issues only");
-        (await CallForError("list_items", new { project, list = "Bugs", done = true })).Should().Contain("applies to tasks only");
-        (await CallForError("list_items", new { project, list = "Notes", priority = "low" })).Should().Contain("does not apply to notes");
-        (await CallForError("list_items", new { project, list = "Bugs", status = "weird" })).Should().Contain("not a valid status");
-
-        static IEnumerable<string?> Titles(JsonElement page) => page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("title").GetString());
-    }
-
-    // ---------------------------------------------------------------- search
 
     [Fact]
     public async Task Search_finds_body_text_across_projects_and_respects_filters()
@@ -401,14 +443,15 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         string a = await NewProject("search-a");
         string b = await NewProject("search-b");
         string needle = $"zebra{Guid.NewGuid():N}"[..14];
-        await Call("create_item", new { project = a, list = "Notes", title = "Plain note", body = $"Something about the {needle} in the wild, and more text after it." });
-        await Call("create_item", new { project = b, list = "Bugs", title = $"{needle} crash", labels = new[] { "ui" } });
-        await Call("create_item", new { project = b, list = "Todo", title = "Unrelated", tags = new[] { needle } });
+        await Call("create_note", new { project = a, list = "Notes", title = "Plain note", body = $"Something about the {needle} in the wild, and more text after it." });
+        await Call("create_issue", new { project = b, list = "Bugs", title = $"{needle} crash", labels = new[] { "ui" } });
+        await Call("create_task", new { project = b, list = "Todo", title = "Unrelated", tags = new[] { needle } });
 
         JsonElement hits = await Call("search", new { query = needle });
 
         hits.EnumerateArray().Select(h => (h.GetProperty("project").GetString(), h.GetProperty("list").GetString()))
             .Should().Equal((b, "Bugs"), (b, "Todo"), (a, "Notes"));
+        hits.EnumerateArray().Select(h => h.GetProperty("kind").GetString()).Should().Equal("issue", "task", "note");
         hits[0].GetProperty("score").GetDouble().Should().BeGreaterThan(hits[2].GetProperty("score").GetDouble());
         hits.EnumerateArray().Select(h => h.GetProperty("field").GetString()).Should().Equal("title", "label", "body");
         hits[2].GetProperty("snippet").GetString().Should().Contain(needle).And.NotBe("Plain note");
@@ -433,7 +476,7 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     public async Task Item_resource_returns_the_markdown_file()
     {
         string project = await NewProject("resource");
-        JsonElement item = await Call("create_item", new { project, list = "Notes", title = "Read me", body = "Hello **world**" });
+        JsonElement item = await Call("create_note", new { project, list = "Notes", title = "Read me", body = "Hello **world**" });
         string expected = File.ReadAllText(item.GetProperty("filePath").GetString()!);
         string uri = $"organizer://{Uri.EscapeDataString(project)}/Notes/1";
 

@@ -1,29 +1,45 @@
-using System.ComponentModel;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 
 namespace Organizer.Mcp.Tools;
 
 /// <summary>A project as returned by the tools.</summary>
-public sealed record ProjectInfo(string Name, bool IsDefault, string? Description, IReadOnlyList<ListInfo> Lists)
+public sealed record ProjectInfo(string Name, bool IsDefault, string? Description, DateTimeOffset Created, string Path, IReadOnlyList<ListInfo> Lists)
 {
     public static ProjectInfo From(Project project) =>
         new(
             project.Name,
             project.IsDefault,
             string.IsNullOrWhiteSpace(project.Description) ? null : project.Description,
+            project.Created,
+            project.Path,
             project.Lists.ToArray().Select(ListInfo.From).ToArray());
 }
 
-/// <summary>A list as returned by the tools; <see cref="Type"/> is <c>issues</c>, <c>tasks</c> or <c>notes</c>.</summary>
-public sealed record ListInfo(string Project, string Name, string Type, int ItemCount)
+/// <summary>
+/// A list as returned by the tools; <see cref="Type"/> is <c>issues</c>, <c>tasks</c> or
+/// <c>notes</c>. <see cref="OpenCount"/> is the number of open issues / undone tasks (milestones
+/// not counted); null for notes.
+/// </summary>
+public sealed record ListInfo(string Project, string Name, string Type, int ItemCount, int? OpenCount)
 {
-    public static ListInfo From(ItemList list) => new(list.Project.Name, list.Name, EnumNames.ToName(list.Type), list.Items.Count);
+    public static ListInfo From(ItemList list) => new(
+        list.Project.Name,
+        list.Name,
+        EnumNames.ToName(list.Type),
+        list.Items.Count,
+        list.Type switch
+        {
+            ListType.Issues => list.Items.OfType<Issue>().Count(i => !i.IsClosed),
+            ListType.Tasks => list.Items.OfType<TaskItem>().Count(t => !t.IsMilestone && !t.Done),
+            _ => null,
+        });
 }
 
 /// <summary>
-/// An item as returned by the tools. Type-specific fields are present only for the matching list
-/// type (issues: status, priority, labels; tasks: done, due, priority, parent, isMilestone; notes: parent);
+/// An item as returned by the tools. Type-specific fields are present only for the matching kind
+/// (issues: status, priority, labels; tasks and milestones: done, due, priority, parent /
+/// isMilestone, and for milestones taskCount / doneTaskCount; notes: parent, depth);
 /// <see cref="Body"/> and <see cref="FilePath"/> only when requested.
 /// </summary>
 public sealed record ItemInfo
@@ -36,8 +52,8 @@ public sealed record ItemInfo
 
     public required string Title { get; init; }
 
-    /// <summary><c>issues</c>, <c>tasks</c> or <c>notes</c>.</summary>
-    public required string Type { get; init; }
+    /// <summary><c>issue</c>, <c>task</c>, <c>milestone</c> or <c>note</c>.</summary>
+    public required string Kind { get; init; }
 
     public string? Status { get; init; }
 
@@ -50,10 +66,19 @@ public sealed record ItemInfo
     /// <summary><c>yyyy-MM-dd</c>.</summary>
     public string? Due { get; init; }
 
-    /// <summary>Tasks: the milestone; notes: the parent note (folder).</summary>
+    /// <summary>Tasks: the milestone; notes: the parent note (folder). Absent at the top level.</summary>
     public int? Parent { get; init; }
 
     public bool? IsMilestone { get; init; }
+
+    /// <summary>Milestones: number of tasks assigned to it.</summary>
+    public int? TaskCount { get; init; }
+
+    /// <summary>Milestones: number of those tasks that are done.</summary>
+    public int? DoneTaskCount { get; init; }
+
+    /// <summary>Notes: nesting depth (0 at the top level of the list).</summary>
+    public int? Depth { get; init; }
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
@@ -74,7 +99,7 @@ public sealed record ItemInfo
             List = list.Name,
             Id = item.Id,
             Title = item.Title,
-            Type = EnumNames.ToName(item.ListType),
+            Kind = KindOf(item),
             Tags = item.Tags.ToArray(),
             Created = item.Created,
             Updated = item.Updated,
@@ -90,69 +115,56 @@ public sealed record ItemInfo
                 Priority = EnumNames.ToName(issue.Priority),
                 Labels = issue.Labels.ToArray(),
             },
+            TaskItem { IsMilestone: true } milestone => info with
+            {
+                Done = milestone.Done,
+                Due = milestone.Due?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                Priority = EnumNames.ToName(milestone.Priority),
+                IsMilestone = true,
+                TaskCount = ItemTree.ChildrenOf(list, milestone).Count(),
+                DoneTaskCount = ItemTree.ChildrenOf(list, milestone).OfType<TaskItem>().Count(t => t.Done),
+            },
             TaskItem task => info with
             {
                 Done = task.Done,
                 Due = task.Due?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 Priority = EnumNames.ToName(task.Priority),
-                Parent = task.ParentId,
-                IsMilestone = task.IsMilestone,
+                Parent = ItemTree.ParentOf(list, task)?.Id,
             },
-            Note note => info with { Parent = note.ParentId },
+            Note note => info with
+            {
+                Parent = ItemTree.ParentOf(list, note)?.Id,
+                Depth = ItemTree.DepthOf(list, note),
+            },
             _ => info,
         };
     }
+
+    /// <summary><c>issue</c>, <c>task</c>, <c>milestone</c> or <c>note</c>.</summary>
+    public static string KindOf(Item item) => item switch
+    {
+        Issue => "issue",
+        TaskItem { IsMilestone: true } => "milestone",
+        TaskItem => "task",
+        _ => "note",
+    };
 }
 
-/// <summary>Page of items returned by <c>list_items</c>.</summary>
-public sealed record ItemPage(string Project, string List, string Type, int Total, int Offset, int Limit, IReadOnlyList<ItemInfo> Items);
-
-/// <summary>Fields of <c>update_item</c>; every field is optional and only the fields given are changed.</summary>
-public sealed class ItemPatch
-{
-    [Description("New title.")]
-    public string? Title { get; set; }
-
-    [Description("New Markdown body (replaces the whole body).")]
-    public string? Body { get; set; }
-
-    [Description("Issues only: open, in-progress, resolved or closed.")]
-    public string? Status { get; set; }
-
-    [Description("Issues and tasks: low, medium, high or critical.")]
-    public string? Priority { get; set; }
-
-    [Description("Issues only: replaces all labels (pass [] to clear).")]
-    public string[]? Labels { get; set; }
-
-    [Description("Tasks only: true when the task is done.")]
-    public bool? Done { get; set; }
-
-    [Description("Tasks only: due date as yyyy-MM-dd, or \"\" to clear.")]
-    public string? Due { get; set; }
-
-    [Description("Tasks and notes: id of the milestone (tasks) or of the parent note (notes) in the same list this item is nested under; 0 to move it to the top level.")]
-    public int? Parent { get; set; }
-
-    [Description("Tasks only: true to mark the task as a milestone that groups other tasks.")]
-    public bool? IsMilestone { get; set; }
-
-    [Description("Replaces all tags (pass [] to clear).")]
-    public string[]? Tags { get; set; }
-}
+/// <summary>Page of items returned by the list_* tools; <see cref="List"/> is null when the page spans every list of the project.</summary>
+public sealed record ItemPage(string Project, string? List, string Kind, int Total, int Offset, int Limit, IReadOnlyList<ItemInfo> Items);
 
 /// <summary>Result of a delete.</summary>
 public sealed record OkResult(bool Ok, string Message);
 
 /// <summary>One <c>search</c> hit: where the item is, a piece of its body and where the best match was (<c>id</c>, <c>title</c>, <c>label</c>, <c>body</c> or <c>none</c> for filter-only queries).</summary>
-public sealed record SearchHitInfo(string Project, string List, int Id, string Title, string Type, string Snippet, string Field, double Score)
+public sealed record SearchHitInfo(string Project, string List, int Id, string Title, string Kind, string Snippet, string Field, double Score)
 {
     public static SearchHitInfo From(SearchHit hit) => new(
         hit.Project?.Name ?? "",
         hit.List?.Name ?? "",
         hit.Item.Id,
         hit.Item.Title,
-        EnumNames.ToName(hit.Item.ListType),
+        ItemInfo.KindOf(hit.Item),
         hit.Snippet,
         EnumNames.ToName(hit.Field),
         hit.Score);
