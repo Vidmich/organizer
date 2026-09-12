@@ -13,6 +13,7 @@ public abstract class EnumOption
         Text = text;
         Color = color ?? Colors.Transparent;
         Brush = color is { } c ? new SolidColorBrush(c) : null;
+        Tint = new SolidColorBrush(color is { } t ? Color.FromArgb(0x26, t.R, t.G, t.B) : Colors.Transparent);
         HasBrush = color is not null;
     }
 
@@ -23,6 +24,9 @@ public abstract class EnumOption
 
     /// <summary>Colour swatch for the option, or null for options without one.</summary>
     public Brush? Brush { get; }
+
+    /// <summary>The colour at 15 % opacity: backgrounds of board columns and cards.</summary>
+    public Brush Tint { get; }
 
     public bool HasBrush { get; }
 

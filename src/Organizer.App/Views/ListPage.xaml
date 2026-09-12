@@ -42,6 +42,111 @@
             <StackPanel Orientation="Horizontal" />
         </ItemsPanelTemplate>
 
+        <!--  Board card: title, id, labels and tags; framed and tinted in the priority colour  -->
+        <DataTemplate x:Key="CardTemplate" x:DataType="vm:IssueRowVm">
+            <Border
+                Padding="10,8"
+                Background="{x:Bind Priority.Tint, Mode=OneWay}"
+                BorderBrush="{x:Bind Priority.Brush, Mode=OneWay}"
+                BorderThickness="4,1,1,1"
+                CornerRadius="6"
+                ToolTipService.ToolTip="{x:Bind Priority.Text, Mode=OneWay}">
+                <StackPanel Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBlock
+                            Opacity="{x:Bind local:BindingHelpers.DimWhen(IsClosed), Mode=OneWay}"
+                            Text="{x:Bind Title, Mode=OneWay}"
+                            TextWrapping="Wrap" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Top"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="{x:Bind IdText, Mode=OneWay}" />
+                    </Grid>
+                    <StackPanel
+                        Orientation="Horizontal"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasChips), Mode=OneWay}">
+                        <ItemsControl
+                            ItemTemplate="{StaticResource ChipTemplate}"
+                            ItemsPanel="{StaticResource ChipPanel}"
+                            ItemsSource="{x:Bind Labels, Mode=OneWay}" />
+                        <ItemsControl
+                            ItemTemplate="{StaticResource TagChipTemplate}"
+                            ItemsPanel="{StaticResource ChipPanel}"
+                            ItemsSource="{x:Bind Tags, Mode=OneWay}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+
+        <!--  Board column: status-coloured header with the count, then the cards; a drop surface for cards and tree items  -->
+        <DataTemplate x:Key="ColumnTemplate" x:DataType="vm:KanbanColumnVm">
+            <Grid
+                Width="{x:Bind Width, Mode=OneWay}"
+                AllowDrop="True"
+                Background="{x:Bind Tint}"
+                BorderBrush="{x:Bind local:BindingHelpers.AccentWhen(IsDropTarget), Mode=OneWay}"
+                BorderThickness="2"
+                CornerRadius="8"
+                DragLeave="Column_DragLeave"
+                DragOver="Column_DragOver"
+                Drop="Column_Drop"
+                RowDefinitions="Auto,*"
+                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsVisible), Mode=OneWay}">
+                <Grid
+                    Padding="12,10,12,6"
+                    ColumnDefinitions="Auto,*,Auto"
+                    ColumnSpacing="8">
+                    <Ellipse
+                        Width="10"
+                        Height="10"
+                        VerticalAlignment="Center"
+                        Fill="{x:Bind Brush}" />
+                    <TextBlock
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        FontWeight="SemiBold"
+                        Text="{x:Bind Name}" />
+                    <Border
+                        Grid.Column="2"
+                        MinWidth="24"
+                        Padding="6,0"
+                        VerticalAlignment="Center"
+                        Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        CornerRadius="10">
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind CountText, Mode=OneWay}" />
+                    </Border>
+                </Grid>
+                <ListView
+                    Grid.Row="1"
+                    Padding="6,0,6,6"
+                    CanDragItems="True"
+                    DoubleTapped="RowsView_DoubleTapped"
+                    DragItemsCompleted="RowsView_DragItemsCompleted"
+                    DragItemsStarting="RowsView_DragItemsStarting"
+                    IsItemClickEnabled="False"
+                    ItemTemplate="{StaticResource CardTemplate}"
+                    ItemsSource="{x:Bind Cards}"
+                    PreviewKeyDown="RowsView_PreviewKeyDown"
+                    SelectionChanged="Column_SelectionChanged"
+                    SelectionMode="Extended">
+                    <ListView.ItemContainerStyle>
+                        <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                            <Setter Property="ContextFlyout" Value="{StaticResource RowMenu}" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="2" />
+                            <Setter Property="Margin" Value="0,0,0,6" />
+                            <Setter Property="MinHeight" Value="0" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
+            </Grid>
+        </DataTemplate>
+
         <!--  Combo box entries: text plus optional colour swatch (priorities)  -->
         <DataTemplate x:Key="EnumOptionTemplate" x:DataType="vm:EnumOption">
             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -363,6 +468,24 @@
                 Grid.Column="1"
                 Orientation="Horizontal"
                 Spacing="8">
+                <!--  Board | List (issues); the choice is kept in the settings  -->
+                <controls:Segmented
+                    VerticalAlignment="Center"
+                    SelectedIndex="{x:Bind ViewModel.ViewIndex, Mode=TwoWay}"
+                    SelectionMode="Single"
+                    Margin="0,0,8,0"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                    <controls:SegmentedItem ToolTipService.ToolTip="Board: a column per status">
+                        <controls:SegmentedItem.Icon>
+                            <FontIcon Glyph="&#xF0E2;" />
+                        </controls:SegmentedItem.Icon>
+                    </controls:SegmentedItem>
+                    <controls:SegmentedItem ToolTipService.ToolTip="List">
+                        <controls:SegmentedItem.Icon>
+                            <FontIcon Glyph="&#xE8FD;" />
+                        </controls:SegmentedItem.Icon>
+                    </controls:SegmentedItem>
+                </controls:Segmented>
                 <Button Command="{x:Bind ViewModel.NewItemCommand}" Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon FontSize="14" Glyph="&#xE710;" />
@@ -400,7 +523,7 @@
                 <controls:Segmented
                     SelectedIndex="{x:Bind ViewModel.StatusFilterIndex, Mode=TwoWay}"
                     SelectionMode="Single"
-                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsStatusFilter), Mode=OneWay}">
                     <controls:Segmented.ItemsPanel>
                         <ItemsPanelTemplate>
                             <StackPanel Orientation="Horizontal" />
@@ -435,6 +558,14 @@
                 HorizontalAlignment="Right"
                 Orientation="Horizontal"
                 Spacing="8">
+                <DropDownButton
+                    Content="Columns"
+                    ToolTipService.ToolTip="Which statuses the board shows"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsKanban), Mode=OneWay}">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Opening="ColumnsMenu_Opening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <ComboBox
                     MinWidth="150"
                     VerticalAlignment="Center"
@@ -590,7 +721,7 @@
             Grid.Row="3"
             Margin="12,12,12,0"
             Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasRows), Mode=OneWay}">
-            <Grid ColumnDefinitions="56,*,150,140,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+            <Grid ColumnDefinitions="56,*,150,140,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsStatusFilter), Mode=OneWay}">
                 <TextBlock Style="{StaticResource ColumnHeaderText}" Text="#" />
                 <TextBlock
                     Grid.Column="1"
@@ -629,6 +760,29 @@
             </Grid>
         </Grid>
 
+        <!--  Board (issues): the columns scroll sideways, each column scrolls its own cards  -->
+        <ScrollViewer
+            x:Name="Board"
+            Grid.Row="4"
+            Margin="0,12,0,0"
+            HorizontalScrollBarVisibility="Auto"
+            HorizontalScrollMode="Enabled"
+            SizeChanged="Board_SizeChanged"
+            VerticalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Disabled"
+            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsBoard), Mode=OneWay}">
+            <ItemsControl
+                x:Name="ColumnsHost"
+                ItemTemplate="{StaticResource ColumnTemplate}"
+                ItemsSource="{x:Bind ViewModel.Columns}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="12" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </ScrollViewer>
+
         <!--  Rows (the host grid is the drop surface so an empty list accepts drops too)  -->
         <Grid
             x:Name="RowsHost"
@@ -637,7 +791,8 @@
             AllowDrop="True"
             DragLeave="RowsHost_DragLeave"
             DragOver="RowsHost_DragOver"
-            Drop="RowsHost_Drop">
+            Drop="RowsHost_Drop"
+            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsRows), Mode=OneWay}">
             <ListView
                 x:Name="RowsView"
                 CanDragItems="True"

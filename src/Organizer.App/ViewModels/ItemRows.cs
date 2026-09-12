@@ -129,6 +129,9 @@ public sealed partial class IssueRowVm : ItemRowVm
 
     public bool HasLabels => Model.Labels.Count > 0;
 
+    /// <summary>Labels or tags: whether a board card needs its chip row.</summary>
+    public bool HasChips => HasLabels || Model.Tags.Count > 0;
+
     partial void OnStatusChanged(StatusOption oldValue, StatusOption newValue)
     {
         if (newValue is null)
@@ -170,6 +173,7 @@ public sealed partial class IssueRowVm : ItemRowVm
         IsClosed = Model.IsClosed;
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(HasLabels));
+        OnPropertyChanged(nameof(HasChips));
     }
 }
 

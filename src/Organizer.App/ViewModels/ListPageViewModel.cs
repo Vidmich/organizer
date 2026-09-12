@@ -7,6 +7,7 @@ using Organizer.App.Services;
 using Organizer.Core;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
+using Organizer.Core.Settings;
 using Organizer.Core.Storage;
 
 namespace Organizer.App.ViewModels;
@@ -58,6 +59,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     private readonly MainViewModel _owner;
     private readonly IDialogService _dialogs;
+    private readonly ISettingsService _settings;
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger<ListPageViewModel> _logger;
     private readonly IOrganizerRepository? _repository;
@@ -72,6 +74,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         MainViewModel owner,
         IWorkspaceService workspace,
         IDialogService dialogs,
+        ISettingsService settings,
         IUiDispatcher dispatcher,
         ILogger<ListPageViewModel> logger)
     {
@@ -80,6 +83,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         Folder = scope.Folder;
         _owner = owner;
         _dialogs = dialogs;
+        _settings = settings;
         _dispatcher = dispatcher;
         _logger = logger;
         _repository = workspace.Repository;
@@ -89,6 +93,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         SortOptions = BuildSortOptions(List.Type);
         SelectedSort = SortOptions[0];
         RefreshHeader();
+        InitializeKanban();
 
         RestoreState();
         LoadRows();
@@ -349,8 +354,20 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
         else
         {
-            Reconcile(desired);
+            Reconcile(Rows, desired);
         }
+
+        if (IsIssues)
+        {
+            // The board is kept in step even while the list is shown, so switching is instant.
+            int cards = BuildKanban(filter, reset);
+            if (ShowsKanban)
+            {
+                shown = cards;
+            }
+        }
+
+        ShowsBoard = ShowsKanban && _rows.Count > 0;
 
         IsEmpty = _rows.Count == 0;
         IsFilteredEmpty = !IsEmpty && shown == 0;
@@ -490,46 +507,6 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>Turns <see cref="Rows"/> into <paramref name="desired"/> with removes, moves and inserts only.</summary>
-    private void Reconcile(List<object> desired)
-    {
-        var wanted = new HashSet<object>(desired, ReferenceEqualityComparer.Instance);
-        for (int i = Rows.Count - 1; i >= 0; i--)
-        {
-            if (!wanted.Contains(Rows[i]))
-            {
-                Rows.RemoveAt(i);
-            }
-        }
-
-        for (int i = 0; i < desired.Count; i++)
-        {
-            object want = desired[i];
-            if (i < Rows.Count && ReferenceEquals(Rows[i], want))
-            {
-                continue;
-            }
-
-            int current = -1;
-            for (int j = i + 1; j < Rows.Count; j++)
-            {
-                if (ReferenceEquals(Rows[j], want))
-                {
-                    current = j;
-                    break;
-                }
-            }
-
-            if (current < 0)
-            {
-                Rows.Insert(i, want);
-            }
-            else
-            {
-                Rows.Move(current, i);
-            }
-        }
-    }
-
     partial void OnFilterTextChanged(string value) => ApplyView(reset: true);
 
     partial void OnSelectedSortChanged(SortOption value)

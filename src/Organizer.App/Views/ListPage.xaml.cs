@@ -144,7 +144,14 @@ public sealed partial class ListPage : Page, IFindTarget
         return true;
     }
 
-    private void OnSelectionClearRequested(object? sender, EventArgs e) => RowsView.SelectedItems.Clear();
+    private void OnSelectionClearRequested(object? sender, EventArgs e)
+    {
+        RowsView.SelectedItems.Clear();
+        foreach (ListView column in ColumnViews())
+        {
+            column.SelectedItems.Clear();
+        }
+    }
 
     /// <summary>Finds the row (item or folder) whose visual tree contains <paramref name="source"/>; reports whether an editable control (combo box, check box, button) was hit.</summary>
     private static object? RowOf(object source, out bool onControl)
@@ -323,12 +330,12 @@ public sealed partial class ListPage : Page, IFindTarget
         }
 
         // Right-clicking a row outside the selection makes it the selection, like Explorer.
-        if (!RowsView.SelectedItems.Contains(row))
+        if (!ViewModel.IsSelected(row))
         {
-            RowsView.SelectedItem = row;
+            SelectOnly(row);
         }
 
-        int count = RowsView.SelectedItems.Count;
+        int count = ViewModel.SelectedCount;
         string suffix = count > 1 ? $" ({count})" : "";
 
         menu.Items.Add(MenuItem("Open", "", ViewModel.OpenCommand, row, "Enter"));
@@ -438,6 +445,144 @@ public sealed partial class ListPage : Page, IFindTarget
             yield return item;
         }
     }
+
+    // ----- board --------------------------------------------------------------------------------
+
+    /// <summary>The ListViews of the visible board columns (the columns are items of an ItemsControl).</summary>
+    private IEnumerable<ListView> ColumnViews()
+    {
+        if (ColumnsHost.ItemsPanelRoot is not { } panel)
+        {
+            yield break;
+        }
+
+        foreach (UIElement child in panel.Children)
+        {
+            if (FindDescendant<ListView>(child) is { } view)
+            {
+                yield return view;
+            }
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindDescendant<T>(child) is { } deeper)
+            {
+                return deeper;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Makes <paramref name="row"/> the only selected row, in whichever view shows it.</summary>
+    private void SelectOnly(ItemRowVm row)
+    {
+        if (ViewModel.ShowsKanban)
+        {
+            foreach (ListView column in ColumnViews())
+            {
+                if (column.Items.Contains(row))
+                {
+                    column.SelectedItem = row;
+                }
+                else
+                {
+                    column.SelectedItems.Clear();
+                }
+            }
+        }
+        else
+        {
+            RowsView.SelectedItem = row;
+        }
+    }
+
+    /// <summary>
+    /// The columns are separate ListViews sharing one selection: selecting in one clears the
+    /// others unless Ctrl is held, then the selection spans columns.
+    /// </summary>
+    private void Column_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_viewModel is null || _syncingColumns)
+        {
+            return;
+        }
+
+        var view = (ListView)sender;
+        bool extend = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (e.AddedItems.Count > 0 && !extend)
+        {
+            _syncingColumns = true;
+            try
+            {
+                foreach (ListView other in ColumnViews())
+                {
+                    if (!ReferenceEquals(other, view))
+                    {
+                        other.SelectedItems.Clear();
+                    }
+                }
+            }
+            finally
+            {
+                _syncingColumns = false;
+            }
+        }
+
+        _viewModel.SetSelection(ColumnViews().SelectMany(c => c.SelectedItems.OfType<ItemRowVm>()));
+    }
+
+    private void Board_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_viewModel is not null)
+        {
+            _viewModel.BoardWidth = e.NewSize.Width;
+        }
+    }
+
+    private void ColumnsMenu_Opening(object sender, object e)
+    {
+        var menu = (MenuFlyout)sender;
+        menu.Items.Clear();
+        foreach (KanbanColumnVm column in ViewModel.Columns)
+        {
+            menu.Items.Add(new ToggleMenuFlyoutItem { Text = column.Name, IsChecked = column.IsVisible, Command = ViewModel.ToggleColumnCommand, CommandParameter = column });
+        }
+    }
+
+    private void Column_DragOver(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var column = (KanbanColumnVm)((FrameworkElement)sender).DataContext;
+        DropPlan? plan = DragPayload.Current is { IsItems: true } payload ? ViewModel.PlanColumnDrop(payload, column) : null;
+        DragDropUi.Describe(e, plan);
+        column.IsDropTarget = plan is { IsAllowed: true };
+    }
+
+    private void Column_DragLeave(object sender, DragEventArgs e) =>
+        ((KanbanColumnVm)((FrameworkElement)sender).DataContext).IsDropTarget = false;
+
+    private void Column_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        var column = (KanbanColumnVm)((FrameworkElement)sender).DataContext;
+        column.IsDropTarget = false;
+        DropPlan? plan = DragPayload.Current is { IsItems: true } payload ? ViewModel.PlanColumnDrop(payload, column) : null;
+        DragDropUi.Execute(e, plan);
+    }
+
+    private bool _syncingColumns;
 
     private static MenuFlyoutItem MenuItem(string text, string? glyph, System.Windows.Input.ICommand command, object? parameter, string? accelerator = null)
     {

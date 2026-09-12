@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Organizer.Core.Model;
 using Organizer.Core.Settings;
 
 namespace Organizer.Core.Tests;
@@ -136,6 +137,36 @@ public sealed class SettingsServiceTests : IDisposable
         await reloaded.LoadAsync();
         reloaded.Current.McpDisabledTools.Should().Equal("search");
         AppSettings.PropertyNames.Should().Contain(nameof(AppSettings.McpDisabledTools));
+    }
+
+    [Fact]
+    public async Task Issue_view_and_hidden_columns_round_trip()
+    {
+        using (var fresh = NewService())
+        {
+            await fresh.LoadAsync();
+            fresh.Current.IssueView.Should().Be(IssueView.Kanban, "the board is the default");
+            fresh.Current.KanbanHiddenColumns.Should().Equal(IssueStatus.Archived);
+        }
+
+        WriteSettings("{ \"issueView\": \"list\", \"kanbanHiddenColumns\": [\"closed\", \"Archived\", \"\", \"bogus\", \"closed\"] }");
+        using var service = NewService();
+
+        await service.LoadAsync();
+        service.Current.IssueView.Should().Be(IssueView.List);
+        service.Current.KanbanHiddenColumns.Should().Equal(IssueStatus.Closed, IssueStatus.Archived);
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("bogus");
+
+        await service.UpdateAsync(s =>
+        {
+            s.IssueView = IssueView.Kanban;
+            s.KanbanHiddenColumns = [];
+        });
+        using var reloaded = NewService();
+        await reloaded.LoadAsync();
+        reloaded.Current.IssueView.Should().Be(IssueView.Kanban);
+        reloaded.Current.KanbanHiddenColumns.Should().BeEmpty();
+        AppSettings.PropertyNames.Should().Contain([nameof(AppSettings.IssueView), nameof(AppSettings.KanbanHiddenColumns)]);
     }
 
     [Fact]

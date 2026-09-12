@@ -242,6 +242,39 @@ public sealed class SettingsService : ISettingsService, IDisposable
                 .ToArray();
         }
 
+        if (doc.IssueView is not null)
+        {
+            if (EnumNames.TryParse(doc.IssueView, out IssueView view))
+            {
+                settings.IssueView = view;
+            }
+            else
+            {
+                Fallback(nameof(AppSettings.IssueView), doc.IssueView, $"'{doc.IssueView}' is not a known issue view.");
+            }
+        }
+
+        if (doc.KanbanHiddenColumns is not null)
+        {
+            var hidden = new List<IssueStatus>();
+            foreach (string? name in doc.KanbanHiddenColumns)
+            {
+                if (EnumNames.TryParse(name, out IssueStatus status))
+                {
+                    if (!hidden.Contains(status))
+                    {
+                        hidden.Add(status);
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(name))
+                {
+                    Fallback(nameof(AppSettings.KanbanHiddenColumns), name, $"'{name}' is not an issue status.");
+                }
+            }
+
+            settings.KanbanHiddenColumns = hidden.Order().ToArray();
+        }
+
         return settings;
     }
 

@@ -1,5 +1,6 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.ViewModels;
 using Windows.UI.Text;
@@ -22,6 +23,11 @@ public static class BindingHelpers
 
     /// <summary>A star column when <paramref name="value"/> is true, a collapsed one otherwise.</summary>
     public static GridLength StarWhen(bool value) => value ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+
+    /// <summary>The accent colour while <paramref name="value"/> is true (a drop target), otherwise transparent.</summary>
+    public static Brush AccentWhen(bool value) => value ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : Transparent;
+
+    private static readonly Brush Transparent = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 }
 
 /// <summary>Picks the row template of the list page by row type.</summary>

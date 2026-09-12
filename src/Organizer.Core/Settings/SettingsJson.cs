@@ -33,6 +33,10 @@ internal sealed class SettingsDocument
     public string? LastSelectedPath { get; set; }
 
     public List<string?>? CollapsedPaths { get; set; }
+
+    public string? IssueView { get; set; }
+
+    public List<string?>? KanbanHiddenColumns { get; set; }
 }
 
 /// <summary>Source-generated serializer: indented, camelCase, enums as names, comments and trailing commas tolerated.</summary>

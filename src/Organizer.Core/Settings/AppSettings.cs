@@ -1,6 +1,14 @@
+using Organizer.Core.Model;
 using Organizer.Core.Storage;
 
 namespace Organizer.Core.Settings;
+
+/// <summary>How an issue list is shown: a board with a column per status, or a flat list.</summary>
+public enum IssueView
+{
+    Kanban,
+    List,
+}
 
 /// <summary>UI theme; <see cref="System"/> follows the Windows setting.</summary>
 public enum AppTheme
@@ -87,6 +95,12 @@ public sealed class AppSettings
     /// </summary>
     public IReadOnlyList<string> CollapsedPaths { get; set; } = [];
 
+    /// <summary>How issue lists are shown; the board is the default.</summary>
+    public IssueView IssueView { get; set; } = IssueView.Kanban;
+
+    /// <summary>Statuses whose board column is hidden (Kanban ▸ Columns). Archived issues are put away, so their column starts hidden.</summary>
+    public IReadOnlyList<IssueStatus> KanbanHiddenColumns { get; set; } = [IssueStatus.Archived];
+
     private static readonly (string Name, Func<AppSettings, AppSettings, bool> Same)[] Properties =
     [
         (nameof(Theme), (a, b) => a.Theme == b.Theme),
@@ -101,12 +115,14 @@ public sealed class AppSettings
         (nameof(Window), (a, b) => a.Window == b.Window),
         (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
         (nameof(CollapsedPaths), (a, b) => a.CollapsedPaths.SequenceEqual(b.CollapsedPaths, StringComparer.Ordinal)),
+        (nameof(IssueView), (a, b) => a.IssueView == b.IssueView),
+        (nameof(KanbanHiddenColumns), (a, b) => a.KanbanHiddenColumns.SequenceEqual(b.KanbanHiddenColumns)),
     ];
 
     /// <summary>Property names in declaration order; the same names appear in <see cref="SettingsChangedEventArgs.Properties"/>.</summary>
     public static IReadOnlyList<string> PropertyNames { get; } = Properties.Select(p => p.Name).ToArray();
 
-    /// <summary>Shallow copy; <see cref="WindowPlacement"/>, <see cref="CollapsedPaths"/> and <see cref="McpDisabledTools"/> are treated as immutable so sharing them is safe.</summary>
+    /// <summary>Shallow copy; <see cref="WindowPlacement"/> and the lists are treated as immutable so sharing them is safe.</summary>
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     /// <summary>Overwrites every property with the values from <paramref name="source"/>.</summary>
@@ -125,6 +141,8 @@ public sealed class AppSettings
         Window = source.Window;
         LastSelectedPath = source.LastSelectedPath;
         CollapsedPaths = source.CollapsedPaths;
+        IssueView = source.IssueView;
+        KanbanHiddenColumns = source.KanbanHiddenColumns;
     }
 
     /// <summary>Names of the properties whose values differ from <paramref name="other"/>. Data paths compare case-insensitively.</summary>
