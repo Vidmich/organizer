@@ -439,6 +439,28 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// True when the box belongs to the container that currently shows its node. After a node was
+    /// moved (remove + insert, see MainViewModel.Reparent) the TreeView keeps the old container in
+    /// its recycle pool, still bound to the node: its box must neither take the focus (the live one
+    /// would lose it and end the edit at once) nor commit when it loses it.
+    /// </summary>
+    private bool IsLiveRenameBox(TextBox box)
+    {
+        if (box.DataContext is not TreeNodeViewModel node)
+        {
+            return false;
+        }
+
+        DependencyObject? current = box;
+        while (current is not null and not TreeViewItem)
+        {
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        return current is TreeViewItem item && ReferenceEquals(Tree.ContainerFromItem(node), item);
+    }
+
     private void RenameBox_Unloaded(object sender, RoutedEventArgs e)
     {
         var box = (TextBox)sender;
@@ -451,7 +473,7 @@ public sealed partial class MainWindow : Window
 
     private void FocusRenameBox(TextBox box) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (box.Visibility == Visibility.Visible)
+        if (box.Visibility == Visibility.Visible && IsLiveRenameBox(box))
         {
             box.Focus(FocusState.Programmatic);
             box.SelectAll();
@@ -483,7 +505,8 @@ public sealed partial class MainWindow : Window
 
     private async void RenameBox_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (((TextBox)sender).DataContext is TreeNodeViewModel node)
+        var box = (TextBox)sender;
+        if (box.DataContext is TreeNodeViewModel node && IsLiveRenameBox(box))
         {
             await node.CommitEditAsync();
         }

@@ -389,7 +389,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         result.AddRange(_folderRows);
         var here = all.Where(r => ReferenceEquals(r.Model.Folder, Folder)).ToList();
         here.Sort(SelectedSort.Comparison);
-        here.ForEach(r => r.ShowLocation(null));
+        here.ForEach(r => r.ShowLocation(Folder));
         result.AddRange(here);
         return result;
     }
