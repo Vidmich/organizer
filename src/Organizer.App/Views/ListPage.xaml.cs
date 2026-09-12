@@ -231,7 +231,7 @@ public sealed partial class ListPage : Page, IFindTarget
         int index = RowsView.IndexFromContainer(hit);
         object row = hit.Content;
         double relative = (p.Y - hitRect.Top) / hitRect.Height;
-        if (row is TaskGroupHeaderVm || (row is TaskRowVm { IsMilestone: true } && relative is > 0.25 and < 0.75))
+        if (row is TaskGroupHeaderVm || (row is TaskRowVm { IsMilestone: true } or NoteRowVm && relative is > 0.25 and < 0.75))
         {
             bounds = hitRect;
             return new RowDrop(index, row);
@@ -310,6 +310,12 @@ public sealed partial class ListPage : Page, IFindTarget
                 milestones.IsEnabled = milestones.Items.Count > 0;
                 menu.Items.Add(milestones);
                 menu.Items.Add(Submenu($"Priority{suffix}", "", ListOptions.Priorities.Select(o => MenuItem(o.Text, null, ViewModel.SetPriorityCommand, o.Value.ToString()))));
+                break;
+
+            case NoteRowVm note:
+                // Notes nest like folders: a new note inside this one, or the selection back to the top level (drag onto a note to move it inside).
+                menu.Items.Add(MenuItem("New note inside", "", ViewModel.NewChildNoteCommand, note));
+                menu.Items.Add(MenuItem($"Move to top level{suffix}", "", ViewModel.MoveToTopLevelCommand, note));
                 break;
         }
 

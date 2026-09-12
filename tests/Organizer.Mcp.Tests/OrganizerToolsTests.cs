@@ -276,6 +276,28 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     }
 
     [Fact]
+    public async Task Notes_nest_under_notes()
+    {
+        string project = await NewProject("nest");
+        await Call("create_item", new { project, list = "Notes", title = "Recipes" });
+        JsonElement child = await Call("create_item", new { project, list = "Notes", title = "Pancakes", parent = 1 });
+        child.GetProperty("parent").GetInt32().Should().Be(1);
+        child.TryGetProperty("isMilestone", out _).Should().BeFalse();
+
+        JsonElement grandChild = await Call("create_item", new { project, list = "Notes", title = "Vegan", parent = 2 });
+        grandChild.GetProperty("parent").GetInt32().Should().Be(2);
+
+        (await CallForError("update_item", new { project, list = "Notes", id = 1, patch = new { parent = 3 } })).Should().Be("A note cannot be moved under one of its own sub-notes.");
+        (await CallForError("update_item", new { project, list = "Notes", id = 1, patch = new { parent = 1 } })).Should().Be("A note cannot be its own parent.");
+        (await CallForError("create_item", new { project, list = "Notes", title = "X", parent = 99 })).Should().Be($"Parent #99 not found in list '{project}/Notes'.");
+        (await CallForError("create_item", new { project, list = "Bugs", title = "X", parent = 1 })).Should().Contain("applies to tasks and notes only");
+
+        JsonElement top = await Call("update_item", new { project, list = "Notes", id = 3, patch = new { parent = 0 } });
+        top.TryGetProperty("parent", out _).Should().BeFalse();
+        (await Call("get_item", new { project, list = "Notes", id = 2 })).GetProperty("parent").GetInt32().Should().Be(1);
+    }
+
+    [Fact]
     public async Task Update_task_clears_due_and_parent()
     {
         string project = await NewProject("clear");

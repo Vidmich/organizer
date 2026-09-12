@@ -86,7 +86,7 @@ One folder, plain files, the tree mirrors the app (full description in
       _list.md               type: issues, nextId: 13
       0001-login-fails.md    YAML front matter (id, title, status, priority, labels, …) + Markdown body
     Tasks/                   type: tasks (done, due, parent → milestone)
-    Notes/                   type: notes
+    Notes/                   type: notes (parent → parent note: notes nest like folders)
   My other project/
     ...
 ```

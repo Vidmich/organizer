@@ -30,7 +30,7 @@
             </StackPanel>
         </DataTemplate>
 
-        <DataTemplate x:Key="MilestoneOptionTemplate" x:DataType="vm:MilestoneOption">
+        <DataTemplate x:Key="ParentOptionTemplate" x:DataType="vm:ParentOption">
             <TextBlock Text="{x:Bind Text}" TextTrimming="CharacterEllipsis" />
         </DataTemplate>
 
@@ -271,16 +271,16 @@
                             Style="{StaticResource FieldComboBox}" />
                     </StackPanel>
 
-                    <!--  Task, unless it is a milestone itself  -->
-                    <StackPanel Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsMilestonePicker), Mode=OneWay}">
-                        <TextBlock Style="{StaticResource FieldCaption}" Text="Milestone" />
+                    <!--  Milestone of a task (unless it is a milestone itself); the note a note sits in  -->
+                    <StackPanel Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.ShowsParentPicker), Mode=OneWay}">
+                        <TextBlock Style="{StaticResource FieldCaption}" Text="{x:Bind ViewModel.ParentPickerLabel}" />
                         <ComboBox
                             MinWidth="200"
                             MaxWidth="320"
                             IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-                            ItemTemplate="{StaticResource MilestoneOptionTemplate}"
-                            ItemsSource="{x:Bind ViewModel.MilestoneOptions}"
-                            SelectedItem="{x:Bind ViewModel.Milestone, Mode=TwoWay}" />
+                            ItemTemplate="{StaticResource ParentOptionTemplate}"
+                            ItemsSource="{x:Bind ViewModel.ParentOptions}"
+                            SelectedItem="{x:Bind ViewModel.Parent, Mode=TwoWay}" />
                     </StackPanel>
 
                 </StackPanel>

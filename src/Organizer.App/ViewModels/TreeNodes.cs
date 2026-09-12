@@ -133,14 +133,14 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// <summary>Singular noun for the list's items ("issue", "task", "note").</summary>
     public string Noun => MainViewModel.NounOf(Model.Type);
 
-    /// <summary>Number of item nodes, tasks under milestones included (the placeholder does not count).</summary>
+    /// <summary>Number of item nodes, nested ones included (the placeholder does not count).</summary>
     public int ItemCount => Items.Count();
 
-    /// <summary>Every item node of the list, at the list level or under a milestone.</summary>
+    /// <summary>Every item node of the list, at the list level or nested under a milestone / note.</summary>
     public IEnumerable<ItemNodeVm> Items => Descendants().OfType<ItemNodeVm>();
 
-    /// <summary>The milestone nodes (always at the list level; they hold their tasks).</summary>
-    public IEnumerable<ItemNodeVm> Milestones => Children.OfType<ItemNodeVm>().Where(n => n.IsMilestone);
+    /// <summary>The nodes that can hold items: milestones (at the list level) and notes (at any depth).</summary>
+    public IEnumerable<ItemNodeVm> Containers => Items.Where(n => n.CanHoldItems);
 
     /// <summary>
     /// Re-reads name and glyph and keeps the "+ New item" placeholder in step with the item
@@ -155,36 +155,44 @@ public sealed class ListNodeVm : TreeNodeViewModel
     }
 
     /// <summary>
-    /// Rebuilds the item nodes from the model: milestones and unassigned items at the list level,
-    /// tasks under their milestone (a parent that is not a milestone here counts as unassigned).
-    /// Milestones that were collapsed stay collapsed; new ones start open.
+    /// Rebuilds the item nodes from the model: tasks under their milestone, notes under their parent
+    /// note (any depth), everything else at the list level; a broken parent link counts as top level
+    /// (see <see cref="ItemTree.ParentOf"/>). Containers that were collapsed stay collapsed; new
+    /// ones start open.
     /// </summary>
     public void Rebuild()
     {
-        var collapsed = Milestones.Where(m => !m.IsExpanded).Select(m => m.Path).ToHashSet(StringComparer.Ordinal);
+        var collapsed = Containers.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
         Children.Clear();
-        List<Item> ordered = Model.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList();
-        foreach (Item item in ordered.Where(i => i is not TaskItem { IsMilestone: false, ParentId: not null }))
+        var nodes = new Dictionary<int, ItemNodeVm>();
+        IEnumerable<Item> ordered = Model.Items.OrderBy(i => i.Order).ThenBy(i => i.Id);
+        foreach (Item item in ordered.OrderBy(i => ItemTree.DepthOf(Model, i))) // parents before their children; stable within a depth
         {
-            var node = new ItemNodeVm(Owner, this, this, item);
+            TreeNodeViewModel parent = ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
+            var node = new ItemNodeVm(Owner, this, parent, item);
             node.IsExpanded = !collapsed.Contains(node.Path);
-            Children.Add(node);
-        }
-
-        foreach (Item item in ordered.Where(i => i is TaskItem { IsMilestone: false, ParentId: not null }))
-        {
-            TreeNodeViewModel parent = ParentFor(item);
-            TreeOrder.Insert(parent.Children, new ItemNodeVm(Owner, this, parent, item), TreeOrder.Items);
+            TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
+            nodes[item.Id] = node;
         }
 
         Refresh();
     }
 
-    /// <summary>The node <paramref name="item"/> belongs under: its milestone, or the list itself.</summary>
-    public TreeNodeViewModel ParentFor(Item item) =>
-        item is TaskItem { IsMilestone: false, ParentId: { } parentId } && FindMilestone(parentId) is { } milestone ? milestone : this;
+    /// <summary>
+    /// The node <paramref name="item"/> belongs under: its milestone / parent note, or the list
+    /// itself. The parent must already have a node, and it must not be the item's own node or one
+    /// below it (a parent link that was edited into a cycle on disk).
+    /// </summary>
+    public TreeNodeViewModel ParentFor(Item item)
+    {
+        if (ItemTree.ParentOf(Model, item) is not { } parent || FindItem(parent) is not { } parentNode)
+        {
+            return this;
+        }
 
-    public ItemNodeVm? FindMilestone(int id) => Milestones.FirstOrDefault(m => m.Model.Id == id);
+        ItemNodeVm? own = FindItem(item);
+        return own is not null && (ReferenceEquals(own, parentNode) || own.IsAncestorOf(parentNode)) ? this : parentNode;
+    }
 
     /// <summary>Shows a <see cref="NewItemNodeVm"/> as the only child while the list has no items.</summary>
     private void SyncPlaceholder()
@@ -253,9 +261,8 @@ public sealed class NewItemNodeVm : TreeNodeViewModel
 }
 
 /// <summary>
-/// An item row. A milestone is a parent node holding its tasks (<see cref="IsMilestone"/>); every
-/// other item is a leaf. <see cref="List"/> is the item's list whether the node hangs off the list
-/// or off a milestone.
+/// An item row. A milestone holds its tasks and a note holds its sub-notes (<see cref="CanHoldItems"/>);
+/// issues and plain tasks are leaves. <see cref="List"/> is the item's list whatever the node hangs off.
 /// </summary>
 public sealed class ItemNodeVm : TreeNodeViewModel
 {
@@ -266,6 +273,7 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         List = list ?? throw new ArgumentNullException(nameof(list));
+        Children.CollectionChanged += (_, _) => Glyph = GlyphFor(Model, Children.Count); // a note with sub-notes shows as a folder
         Refresh();
     }
 
@@ -287,6 +295,12 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     /// <summary>True for a milestone task: the node can hold the tasks assigned to it.</summary>
     public bool IsMilestone => Model is TaskItem { IsMilestone: true };
 
+    /// <summary>True when items can be nested under this node: a milestone, any note.</summary>
+    public bool CanHoldItems => Model.CanHoldItems;
+
+    /// <summary>"New note inside": the context-menu entry that creates a child (shown for containers only).</summary>
+    public string NewChildText => $"New {List.Noun} inside";
+
     public override string Path => $"{List.Path}/{Model.Id}";
 
     public override string FolderPath => List.Model.Path;
@@ -302,9 +316,12 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     public override void Refresh()
     {
         Name = Model.Title.Length == 0 ? $"#{Model.Id}" : Model.Title;
-        Glyph = TreeGlyphs.ForItem(Model);
+        Glyph = GlyphFor(Model, Children.Count);
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(Link));
+        OnPropertyChanged(nameof(CanHoldItems));
         base.Refresh();
     }
+
+    private static string GlyphFor(Item item, int children) => item is Note && children > 0 ? TreeGlyphs.NoteFolder : TreeGlyphs.ForItem(item);
 }

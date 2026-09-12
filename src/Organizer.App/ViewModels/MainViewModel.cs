@@ -269,7 +269,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Opens every project, list and milestone node except the ones in <paramref name="collapsed"/>.</summary>
+    /// <summary>Opens every project, list, milestone and folder-note node except the ones in <paramref name="collapsed"/>.</summary>
     private void ApplyExpansion(HashSet<string> collapsed)
     {
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
@@ -278,9 +278,9 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (ListNodeVm list in project.Children.OfType<ListNodeVm>())
             {
                 Expand(list);
-                foreach (ItemNodeVm milestone in list.Milestones)
+                foreach (ItemNodeVm container in list.Containers.ToList())
                 {
-                    Expand(milestone);
+                    Expand(container);
                 }
             }
         }
@@ -474,26 +474,25 @@ public sealed partial class MainViewModel : ObservableObject
             }
             else
             {
-                Reparent(node, parent); // the task was assigned to another milestone (or none)
+                Reparent(node, parent); // the item was moved to another milestone / note (or to the top level)
             }
         }
 
-        // A milestone adopts the tasks already pointing at it (a task saved before its milestone
-        // arrived, or an item that just became a milestone); one that stopped being a milestone
-        // lets its tasks go back to the list level.
-        if (node.IsMilestone)
+        // A container adopts the items already pointing at it (an item saved before its parent
+        // arrived, or a task that just became a milestone); a node that stopped being a container
+        // lets its children go where their links say (the list level).
+        if (node.CanHoldItems)
         {
-            int id = node.Model.Id;
-            foreach (ItemNodeVm task in listNode.Children.OfType<ItemNodeVm>().Where(t => t.Model is TaskItem { IsMilestone: false, ParentId: { } p } && p == id).ToList())
+            foreach (ItemNodeVm child in listNode.Items.Where(i => !ReferenceEquals(i.Parent, node) && ReferenceEquals(listNode.ParentFor(i.Model), node)).ToList())
             {
-                Reparent(task, node);
+                Reparent(child, node);
             }
         }
         else if (node.Children.Count > 0)
         {
-            foreach (TreeNodeViewModel task in node.Children.ToList())
+            foreach (ItemNodeVm child in node.Children.OfType<ItemNodeVm>().ToList())
             {
-                Reparent(task, listNode);
+                Reparent(child, listNode.ParentFor(child.Model));
             }
         }
 
@@ -502,8 +501,8 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Moves <paramref name="node"/> under <paramref name="parent"/> (a milestone or the list) as
-    /// remove + insert, keeping a selection on it or below it without navigating (as in
+    /// Moves <paramref name="node"/> under <paramref name="parent"/> (a milestone, a note or the
+    /// list) as remove + insert, keeping a selection on it or below it without navigating (as in
     /// <see cref="MoveSibling"/>).
     /// </summary>
     private void Reparent(TreeNodeViewModel node, TreeNodeViewModel parent)
@@ -528,22 +527,22 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>A milestone that just received a task is opened so the task is visible; lists are left as they are.</summary>
+    /// <summary>A milestone or note that just received an item is opened so the item is visible; lists are left as they are.</summary>
     private static void ShowNewChild(TreeNodeViewModel parent)
     {
-        if (parent is ItemNodeVm { IsExpanded: false } milestone)
+        if (parent is ItemNodeVm { IsExpanded: false } container)
         {
-            _ = SettleExpansionAsync(milestone, expanded: true);
+            _ = SettleExpansionAsync(container, expanded: true);
         }
     }
 
-    /// <summary>Sorts a list's items at every level (the list's children and each milestone's).</summary>
+    /// <summary>Sorts a list's items at every level (the list's children and each container's).</summary>
     private void SortItems(ListNodeVm list)
     {
         SortAll(list.Children, TreeOrder.Items);
-        foreach (ItemNodeVm milestone in list.Milestones)
+        foreach (ItemNodeVm container in list.Containers.ToList())
         {
-            SortAll(milestone.Children, TreeOrder.Items);
+            SortAll(container.Children, TreeOrder.Items);
         }
     }
 
@@ -559,12 +558,13 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (node is ItemNodeVm { Children.Count: > 0 } milestone)
+        if (node is ItemNodeVm { Children.Count: > 0 } container)
         {
-            // Deleting a milestone leaves its tasks in the list (as unscheduled, see the list page).
-            foreach (TreeNodeViewModel task in milestone.Children.ToList())
+            // Deleting a milestone / folder note leaves its items in the list, at the top level
+            // (their parent link now points nowhere, see ItemTree.ParentOf).
+            foreach (TreeNodeViewModel child in container.Children.ToList())
             {
-                Reparent(task, milestone.List);
+                Reparent(child, container.List);
             }
         }
 
@@ -1161,13 +1161,28 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         Item template = Item.CreateFor(list.Model.Type);
-        if (template is TaskItem task && node is ItemNodeVm { Model: TaskItem selected })
+        if (template.CanBeNested && node is ItemNodeVm selected)
         {
-            // Like the list page: a new task starts in the selected milestone, or the selected task's.
-            task.ParentId = selected.IsMilestone ? selected.Id : list.FindMilestone(selected.ParentId ?? 0)?.Model.Id;
+            // Like the list page: a new task starts in the selected milestone, or the selected
+            // item's milestone / parent note (a sibling of it).
+            template.ParentId = selected.IsMilestone ? selected.Model.Id : (selected.Parent as ItemNodeVm)?.Model.Id;
         }
 
         await StartDraftAsync(list.Model, template);
+    });
+
+    /// <summary>Creates an item nested under <paramref name="node"/> (a milestone or a note): the context menu's "New note inside".</summary>
+    [RelayCommand]
+    private Task NewChildItem(ItemNodeVm? node) => RunAsync("Create item", async () =>
+    {
+        if (node is not { CanHoldItems: true })
+        {
+            return;
+        }
+
+        Item template = Item.CreateFor(node.List.Model.Type);
+        template.ParentId = node.Model.Id;
+        await StartDraftAsync(node.List.Model, template);
     });
 
     /// <summary>
@@ -1262,6 +1277,7 @@ public sealed partial class MainViewModel : ObservableObject
             ProjectNodeVm p => ($"Delete project '{p.Name}'?", $"The project and its {Plural(p.Children.Count, "list")} will be moved to the Recycle Bin."),
             ListNodeVm l => ($"Delete list '{l.Name}'?", $"The list and its {Plural(l.ItemCount, "item")} will be moved to the Recycle Bin."),
             ItemNodeVm { IsMilestone: true, Children.Count: > 0 } m => ($"Delete milestone '{m.Name}'?", $"The file will be moved to the Recycle Bin; its {Plural(m.Children.Count, "task")} become unscheduled."),
+            ItemNodeVm { Model: Note, Children.Count: > 0 } f => ($"Delete note '{f.Name}'?", $"The file will be moved to the Recycle Bin; the {Plural(f.Children.Count, "note")} inside it move to the top level of the list."),
             _ => ($"Delete '{node.Name}'?", "The file will be moved to the Recycle Bin."),
         };
 
@@ -1550,15 +1566,15 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Called by nodes when they expand or collapse.</summary>
     public void OnNodeExpansionChanged(TreeNodeViewModel node)
     {
-        if (node.Kind != TreeNodeKind.Item || node is ItemNodeVm { IsMilestone: true })
+        if (node.Kind != TreeNodeKind.Item || node is ItemNodeVm { CanHoldItems: true })
         {
             SchedulePersistTreeState();
         }
     }
 
     /// <summary>
-    /// The project, list and milestone nodes that are collapsed; everything else is open (the
-    /// default). A milestone without tasks has nothing to collapse and is not recorded.
+    /// The project, list, milestone and folder-note nodes that are collapsed; everything else is
+    /// open (the default). A container without children has nothing to collapse and is not recorded.
     /// </summary>
     private HashSet<string> CurrentCollapsedPaths()
     {
@@ -1577,11 +1593,11 @@ public sealed partial class MainViewModel : ObservableObject
                     collapsed.Add(list.Path);
                 }
 
-                foreach (ItemNodeVm milestone in list.Milestones)
+                foreach (ItemNodeVm container in list.Containers)
                 {
-                    if (!milestone.IsExpanded && milestone.Children.Count > 0)
+                    if (!container.IsExpanded && container.Children.Count > 0)
                     {
-                        collapsed.Add(milestone.Path);
+                        collapsed.Add(container.Path);
                     }
                 }
             }

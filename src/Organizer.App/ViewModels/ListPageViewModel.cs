@@ -16,7 +16,7 @@ public sealed record MilestoneAssignment(TaskRowVm Task, TaskRowVm? Milestone);
 /// <summary>
 /// Where a drag hovers over the rows: an insertion point (<see cref="Index"/> into
 /// <see cref="ListPageViewModel.Rows"/>, 0 … Count) or, with <see cref="Into"/> set, a row to drop
-/// onto (a milestone or the "Unscheduled" header).
+/// onto (a milestone, a note or the "Unscheduled" header).
 /// </summary>
 public sealed record RowDrop(int Index, object? Into = null);
 
@@ -252,7 +252,12 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
 
         var filter = new SearchMatcher(SearchQuery.Parse(FilterText));
-        List<object> desired = Type == ListType.Tasks ? BuildTaskRows(filter) : BuildFlatRows(filter);
+        List<object> desired = Type switch
+        {
+            ListType.Tasks => BuildTaskRows(filter),
+            ListType.Notes => BuildNoteRows(filter),
+            _ => BuildFlatRows(filter),
+        };
         int shown = desired.Count(r => r is ItemRowVm);
 
         if (reset)
@@ -290,6 +295,55 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         var list = rows.ToList();
         list.Sort(SelectedSort.Comparison);
         return list.Cast<object>().ToList();
+    }
+
+    /// <summary>
+    /// Notes as a tree: each note is followed by its sub-notes (indented), every level in the
+    /// selected sort. A quick filter shows the matching notes flat instead, so a hit is never
+    /// hidden under a parent that does not match.
+    /// </summary>
+    private List<object> BuildNoteRows(SearchMatcher filter)
+    {
+        var all = _rows.Values.Cast<NoteRowVm>().ToList();
+        if (FilterText.Trim().Length > 0)
+        {
+            var hits = all.Where(r => r.Matches(filter)).ToList();
+            hits.Sort(SelectedSort.Comparison);
+            hits.ForEach(r => r.SetDepth(0));
+            return hits.Cast<object>().ToList();
+        }
+
+        var children = new Dictionary<int, List<NoteRowVm>>();
+        var top = new List<NoteRowVm>();
+        foreach (NoteRowVm note in all)
+        {
+            if (ItemTree.ParentOf(List, note.Model) is { } parent)
+            {
+                (children.TryGetValue(parent.Id, out List<NoteRowVm>? siblings) ? siblings : children[parent.Id] = []).Add(note);
+            }
+            else
+            {
+                top.Add(note);
+            }
+        }
+
+        var result = new List<object>(all.Count);
+        Add(top, 0);
+        return result;
+
+        void Add(List<NoteRowVm> level, int depth)
+        {
+            level.Sort(SelectedSort.Comparison);
+            foreach (NoteRowVm note in level)
+            {
+                note.SetDepth(depth);
+                result.Add(note);
+                if (children.TryGetValue(note.Id, out List<NoteRowVm>? kids))
+                {
+                    Add(kids, depth + 1);
+                }
+            }
+        }
     }
 
     private List<object> BuildTaskRows(SearchMatcher filter)
@@ -609,29 +663,47 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     // ----- commands -----------------------------------------------------------------------------
 
-    /// <summary>"New task" / "New issue" / "New note"; a task starts in the current milestone (see <see cref="CurrentMilestoneId"/>).</summary>
+    /// <summary>"New task" / "New issue" / "New note"; a task or note starts next to the selection (see <see cref="CurrentParentId"/>).</summary>
     [RelayCommand]
     private Task NewItem()
     {
         Item template = Item.CreateFor(Type);
-        if (template is TaskItem task)
+        if (template.CanBeNested)
         {
-            task.ParentId = CurrentMilestoneId;
+            template.ParentId = CurrentParentId;
         }
 
         return CreateAsync(template, Noun);
     }
 
     /// <summary>
-    /// The milestone a new task is put into by default: the selected milestone, or the milestone
-    /// of the selected task; null (unscheduled) when nothing of the kind is selected.
+    /// Where a new task / note goes by default: into the selected milestone, or next to the
+    /// selected item (its milestone / parent note); null (top level) when nothing is selected.
     /// </summary>
-    private int? CurrentMilestoneId => _selected.OfType<TaskRowVm>().FirstOrDefault() switch
+    private int? CurrentParentId => _selected.FirstOrDefault() switch
     {
-        { Model.IsMilestone: true } milestone => milestone.Id,
-        { } task => NormalizeParent(task.ParentId),
+        TaskRowVm { Model.IsMilestone: true } milestone => milestone.Id,
+        { } row => ParentOf(row.Model),
         null => null,
     };
+
+    /// <summary>"New note inside": a note nested under <paramref name="row"/>.</summary>
+    [RelayCommand]
+    private Task NewChildNote(NoteRowVm? row)
+    {
+        row ??= _selected.OfType<NoteRowVm>().FirstOrDefault();
+        if (row is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return CreateAsync(new Note { ParentId = row.Id }, Noun);
+    }
+
+    /// <summary>Moves the selection (or <paramref name="request"/>'s row) to the top level of the list.</summary>
+    [RelayCommand]
+    private Task MoveToTopLevel(NoteRowVm? row) =>
+        BulkAsync("Move to top level", Targets(row).Where(r => r.Model.CanBeNested && ParentOf(r.Model) is not null), r => r.Model.ParentId = null);
 
     [RelayCommand]
     private Task NewMilestone() => CreateAsync(new TaskItem { IsMilestone = true }, "milestone");
@@ -666,6 +738,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         if (targets.Any(t => t is TaskRowVm { Model.IsMilestone: true }))
         {
             message += " Tasks assigned to a deleted milestone become unscheduled.";
+        }
+        else if (targets.Any(t => t is NoteRowVm && ItemTree.ChildrenOf(List, t.Model).Any()))
+        {
+            message += " Notes inside a deleted note move to the top level.";
         }
 
         if (!await _dialogs.ConfirmAsync(title, message, "Delete", destructive: true))
@@ -773,35 +849,40 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
         bool foreign = !ReferenceEquals(payload.SourceList, List);
         IReadOnlyList<Item> items = payload.Items;
-        var tasks = items.OfType<TaskItem>().Where(t => !t.IsMilestone).ToList();
+        var nestable = items.Where(i => i.CanBeNested).ToList(); // tasks (not milestones) or notes
         string what = MainViewModel.Describe(items);
 
         if (drop.Into is not null)
         {
-            if (Type != ListType.Tasks)
+            if (Type == ListType.Issues)
             {
                 return null;
             }
 
             switch (drop.Into)
             {
-                case TaskRowVm { IsMilestone: true } milestone when !payload.Contains(milestone.Model):
-                    if (!foreign && tasks.Count == 0)
+                case ItemRowVm { Model.CanHoldItems: true } container when !payload.Contains(container.Model):
+                    if (!foreign && nestable.Count == 0)
                     {
                         return DropPlan.Refused("Milestones cannot be nested");
                     }
 
-                    if (!foreign && tasks.All(t => t.ParentId == milestone.Id))
+                    if (!foreign && items.Any(i => ItemTree.IsOrIsUnder(List, container.Model, i)))
+                    {
+                        return DropPlan.Refused($"Cannot move {what} into itself");
+                    }
+
+                    if (!foreign && nestable.All(t => ParentOf(t) == container.Id))
                     {
                         return null;
                     }
 
                     return new DropPlan(
-                        $"Move {what} to milestone '{milestone.MilestoneMenuText}'",
-                        () => DropAsync(items, foreign, milestone.Id, anchor: null, after: false, reorder: false, parentChange: true));
+                        container is TaskRowVm ? $"Move {what} to milestone '{TitleOf(container.Id)}'" : $"Move {what} into '{TitleOf(container.Id)}'",
+                        () => DropAsync(items, foreign, container.Id, anchor: null, after: false, reorder: false, parentChange: true));
 
                 case TaskGroupHeaderVm:
-                    if (!foreign && (tasks.Count == 0 || tasks.All(t => NormalizeParent(t.ParentId) is null)))
+                    if (!foreign && (nestable.Count == 0 || nestable.All(t => ParentOf(t) is null)))
                     {
                         return null;
                     }
@@ -842,9 +923,14 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             after = false;
         }
 
-        bool grouped = Type == ListType.Tasks;
+        bool grouped = Type != ListType.Issues;
         int? parent = grouped ? GroupOf(above, below) : null;
-        bool parentChange = grouped && (foreign ? parent is not null : tasks.Any(t => NormalizeParent(t.ParentId) != parent));
+        if (!foreign && parent is { } target && items.Any(i => _rows.Keys.FirstOrDefault(k => k.Id == target) is { } t && ItemTree.IsOrIsUnder(List, t, i)))
+        {
+            return DropPlan.Refused($"Cannot move {what} into itself");
+        }
+
+        bool parentChange = grouped && (foreign ? parent is not null : nestable.Any(t => ParentOf(t) != parent));
         bool reorder = IsManualSort;
         if (!foreign && !reorder && !parentChange)
         {
@@ -858,7 +944,8 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
         else if (parentChange)
         {
-            caption = parent is { } id ? $"Move {what} to milestone '{TitleOfMilestone(id)}'" : $"Move {what} to Unscheduled";
+            caption = parent is { } id ? (IsTasks ? $"Move {what} to milestone '{TitleOf(id)}'" : $"Move {what} into '{TitleOf(id)}'")
+                : IsTasks ? $"Move {what} to Unscheduled" : $"Move {what} to the top level";
         }
         else
         {
@@ -870,28 +957,39 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         return new DropPlan(caption, () => DropAsync(items, foreign, parent, anchor, after, reorder, parentChange));
     }
 
-    /// <summary>The milestone (null = unscheduled) an item inserted between <paramref name="above"/> and <paramref name="below"/> belongs to.</summary>
+    /// <summary>
+    /// The milestone / parent note (null = top level) an item inserted between <paramref name="above"/>
+    /// and <paramref name="below"/> belongs to: the group of the row below, else of the row above
+    /// (a milestone's tasks follow it directly, so right after a milestone means inside it).
+    /// </summary>
     private int? GroupOf(object? above, object? below)
     {
-        if (below is TaskRowVm { IsMilestone: false } next)
+        if (below is ItemRowVm { Model.CanBeNested: true } next)
         {
-            return NormalizeParent(next.ParentId);
+            return ParentOf(next.Model);
         }
 
         return above switch
         {
             TaskRowVm { IsMilestone: true } milestone => milestone.Id,
-            TaskRowVm previous => NormalizeParent(previous.ParentId),
+            ItemRowVm previous => ParentOf(previous.Model),
             _ => null,
         };
     }
+
+    /// <summary>The id of the item's milestone / parent note as the list shows it; a broken parent link counts as top level.</summary>
+    private int? ParentOf(Item item) => ReferenceEquals(item.List, List) ? ItemTree.ParentOf(List, item)?.Id : null;
 
     /// <summary>A parent id that points to no milestone in this list counts as unscheduled.</summary>
     private int? NormalizeParent(int? parentId) =>
         parentId is { } id && _rows.Values.OfType<TaskRowVm>().Any(r => r.Model.IsMilestone && r.Id == id) ? id : null;
 
-    private string TitleOfMilestone(int id) =>
-        _rows.Values.OfType<TaskRowVm>().FirstOrDefault(r => r.Model.IsMilestone && r.Id == id)?.MilestoneMenuText ?? $"#{id}";
+    private string TitleOf(int id) => _rows.Values.FirstOrDefault(r => r.Id == id) switch
+    {
+        TaskRowVm task => task.MilestoneMenuText,
+        NoteRowVm note => note.MenuText,
+        _ => $"#{id}",
+    };
 
     /// <summary>
     /// Applies a drop: items from another list are moved here first (with the owner's
@@ -928,14 +1026,14 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             anchor = null; // disappeared while a dialog was open
         }
 
-        var parentChanges = new List<(TaskItem Task, int? Previous)>();
+        var parentChanges = new List<(Item Item, int? Previous)>();
         if (parentChange)
         {
-            foreach (TaskItem task in working.OfType<TaskItem>().Where(t => !t.IsMilestone && t.ParentId != parent))
+            foreach (Item item in working.Where(i => i.CanBeNested && i.ParentId != parent))
             {
-                parentChanges.Add((task, task.ParentId));
-                task.ParentId = parent;
-                await repo.SaveItemAsync(task);
+                parentChanges.Add((item, item.ParentId));
+                item.ParentId = parent;
+                await repo.SaveItemAsync(item);
             }
         }
 
@@ -945,7 +1043,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
 
         string description = foreign ? $"move of {what} to {List}"
-            : parentChanges.Count > 0 ? $"milestone change of {what}"
+            : parentChanges.Count > 0 ? (IsTasks ? $"milestone change of {what}" : $"move of {what}")
             : $"reorder of {what}";
         _owner.RecordUndo(description, async () =>
         {
@@ -955,12 +1053,12 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                 return;
             }
 
-            foreach ((TaskItem task, int? previous) in parentChanges)
+            foreach ((Item item, int? previous) in parentChanges)
             {
-                if (ReferenceEquals(task.List, List))
+                if (ReferenceEquals(item.List, List))
                 {
-                    task.ParentId = previous;
-                    await repo.SaveItemAsync(task);
+                    item.ParentId = previous;
+                    await repo.SaveItemAsync(item);
                 }
             }
 

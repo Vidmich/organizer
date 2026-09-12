@@ -16,6 +16,7 @@ public static class TreeGlyphs
     public const string TaskDone = "\uE73A";       // CheckboxComposite
     public const string Milestone = "\uE7C1";      // Flag
     public const string Note = "\uE8A5";           // Document
+    public const string NoteFolder = "\uE8B7";     // Folder (a note holding other notes)
     public const string NewItem = "\uE710";        // Add (placeholder under an empty list)
     public const string Settings = "\uE713";       // Setting
     public const string Home = "\uE80F";           // Home

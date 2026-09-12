@@ -281,10 +281,20 @@ public sealed partial class NoteRowVm : ItemRowVm
     [ObservableProperty]
     public partial bool HasPreview { get; set; }
 
+    /// <summary>Left margin: sub-notes sit under their parent note (28 px per level).</summary>
+    [ObservableProperty]
+    public partial Thickness Indent { get; set; } = new(0, 3, 0, 3);
+
+    /// <summary>Text for the "Move into" menus and drop captions.</summary>
+    public string MenuText => Model.Title.Length > 0 ? Model.Title : $"#{Model.Id}";
+
+    public void SetDepth(int depth) => Indent = new Thickness(28 * depth, 3, 0, 3);
+
     protected override void RefreshCore()
     {
         Preview = MakePreview(Model.Body, Model.Title);
         HasPreview = Preview.Length > 0;
+        OnPropertyChanged(nameof(MenuText));
     }
 
     /// <summary>

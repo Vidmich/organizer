@@ -198,10 +198,10 @@
             </StackPanel>
         </DataTemplate>
 
-        <!--  Notes: cards with title, preview, tags, updated  -->
+        <!--  Notes: cards with title, preview, tags, updated; sub-notes are indented under their parent  -->
         <DataTemplate x:Key="NoteRowTemplate" x:DataType="vm:NoteRowVm">
             <Border
-                Margin="0,3"
+                Margin="{x:Bind Indent, Mode=OneWay}"
                 Padding="14,10"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"

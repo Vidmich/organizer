@@ -69,6 +69,20 @@ public class ItemMapperTests
     }
 
     [Fact]
+    public void Note_parent_is_read_and_written_like_a_task_parent()
+    {
+        var doc = FrontMatterSerializer.Parse("---\nid: 3\ntitle: Pancakes\nparent: 2\ntags: []\norder: 0\n---\n");
+
+        var note = Mapper.ToItem(doc, ListType.Notes).Should().BeOfType<Note>().Subject;
+        note.ParentId.Should().Be(2);
+        note.ExtraFields.Should().BeEmpty("parent is a known key for notes");
+
+        Mapper.ToDocument(note).FrontMatter.Keys.Should().Equal("id", "title", "parent", "tags", "order", "created", "updated");
+        Mapper.ToDocument(new Note { Id = 1, Title = "top" }).FrontMatter.Keys.Should().NotContain("parent");
+        Mapper.ToDocument(new Issue { Id = 1, Title = "i", ParentId = 5 }).FrontMatter.Keys.Should().NotContain("parent", "issues do not nest");
+    }
+
+    [Fact]
     public void Unknown_keys_are_kept_in_ExtraFields_and_written_back()
     {
         string original = Samples.Read("unknown-keys.md");

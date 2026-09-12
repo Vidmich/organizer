@@ -21,6 +21,8 @@ synced with any tool. The app watches the folder and picks up outside changes wh
     Notes/
       _list.md                type: notes
       0001-meeting-2026-09-11.md
+      0002-recipes.md         a note holding other notes (a folder)
+      0003-pancakes.md        parent: 2
   My other project/
     ...
 ```
@@ -46,7 +48,7 @@ priority: high          # issues and tasks: low, medium, high, critical
 labels: [ui, urgent]    # issues
 done: false             # tasks
 due: 2026-10-01         # tasks, optional
-parent: 1               # tasks, optional: id of the milestone in the same list
+parent: 1               # tasks and notes, optional: id of the milestone (tasks) or of the parent note (notes) in the same list
 milestone: true         # tasks, optional
 tags: []
 order: 3

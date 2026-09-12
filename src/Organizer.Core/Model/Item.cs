@@ -24,6 +24,19 @@ public abstract class Item
     /// <summary>Manual sort position within the list. Lower comes first; ties broken by <see cref="Id"/>.</summary>
     public int Order { get; set; }
 
+    /// <summary>
+    /// Id of the item this one is nested under, within the same list: the milestone of a task, the
+    /// parent (folder) note of a note. Issues do not nest. A parent that does not exist, cannot hold
+    /// items or would close a cycle counts as "no parent" (see <see cref="ItemTree.ParentOf"/>).
+    /// </summary>
+    public int? ParentId { get; set; }
+
+    /// <summary>True when other items of the list can be nested under this one (a milestone, any note).</summary>
+    public virtual bool CanHoldItems => false;
+
+    /// <summary>True when this item can be nested under another one (a task that is not a milestone, any note).</summary>
+    public virtual bool CanBeNested => false;
+
     public IList<string> Tags { get; set; } = new List<string>();
 
     /// <summary>Absolute path of the backing file; empty until persisted.</summary>
@@ -75,16 +88,21 @@ public sealed class TaskItem : Item
 
     public Priority Priority { get; set; } = Priority.Medium;
 
-    /// <summary>Id of the milestone this task belongs to, within the same list.</summary>
-    public int? ParentId { get; set; }
-
     public bool IsMilestone { get; set; }
+
+    public override bool CanHoldItems => IsMilestone;
+
+    public override bool CanBeNested => !IsMilestone;
 
     public override ListType ListType => ListType.Tasks;
 }
 
-/// <summary>Free-form note.</summary>
+/// <summary>Free-form note. Notes form a tree: any note can hold other notes (<see cref="Item.ParentId"/>), which makes it a folder.</summary>
 public sealed class Note : Item
 {
+    public override bool CanHoldItems => true;
+
+    public override bool CanBeNested => true;
+
     public override ListType ListType => ListType.Notes;
 }

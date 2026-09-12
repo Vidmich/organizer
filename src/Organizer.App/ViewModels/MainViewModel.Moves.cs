@@ -235,22 +235,27 @@ public sealed partial class MainViewModel
         }
 
         string what = Describe(items);
-        bool tasks = items.All(i => i is TaskItem { IsMilestone: false });
+        bool nestable = items.All(i => i.CanBeNested); // tasks (not milestones) or notes
         switch (target)
         {
             case ListNodeVm l when !ReferenceEquals(l.Model, source):
                 return new DropPlan($"Move {what} to {l.Model}", () => DropItemsAsync(items, l.Model));
 
-            case ListNodeVm when tasks && items.Any(i => ((TaskItem)i).ParentId is not null):
-                return new DropPlan($"Move {what} to Unscheduled", () => AssignMilestoneAsync(items, null));
+            case ListNodeVm when nestable && items.Any(i => ItemTree.ParentOf(source, i) is not null):
+                return new DropPlan(source.Type == ListType.Tasks ? $"Move {what} to Unscheduled" : $"Move {what} to the top level", () => AssignParentAsync(items, null));
 
             case NewItemNodeVm n when !ReferenceEquals(n.List.Model, source):
                 return new DropPlan($"Move {what} to {n.List.Model}", () => DropItemsAsync(items, n.List.Model));
 
-            case ItemNodeVm { IsMilestone: true } m when tasks && ReferenceEquals(m.List.Model, source):
-                return items.All(i => ((TaskItem)i).ParentId == m.Model.Id)
-                    ? DropPlan.Refused($"Already in '{m.Name}'")
-                    : new DropPlan($"Move {what} to milestone '{m.Name}'", () => AssignMilestoneAsync(items, (TaskItem)m.Model));
+            case ItemNodeVm { CanHoldItems: true } c when nestable && ReferenceEquals(c.List.Model, source):
+                if (items.Any(i => ItemTree.IsOrIsUnder(source, c.Model, i)))
+                {
+                    return DropPlan.Refused($"Cannot move {what} into itself");
+                }
+
+                return items.All(i => ItemTree.ParentOf(source, i)?.Id == c.Model.Id)
+                    ? DropPlan.Refused($"Already in '{c.Name}'")
+                    : new DropPlan(c.IsMilestone ? $"Move {what} to milestone '{c.Name}'" : $"Move {what} into '{c.Name}'", () => AssignParentAsync(items, c.Model));
 
             case ItemNodeVm n when !payload.Contains(n.Model):
                 return ReferenceEquals(n.List.Model, source)
@@ -265,17 +270,20 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Assigns tasks to <paramref name="milestone"/> (null = unscheduled); the tree follows the ItemChanged events.</summary>
-    public Task AssignMilestoneAsync(IReadOnlyList<Item> items, TaskItem? milestone) => RunAsync("Set milestone", async () =>
+    /// <summary>
+    /// Nests <paramref name="items"/> under <paramref name="parent"/> (a milestone or a note; null =
+    /// top level) by rewriting their parent links; the tree follows the ItemChanged events.
+    /// </summary>
+    public Task AssignParentAsync(IReadOnlyList<Item> items, Item? parent) => RunAsync("Move", async () =>
     {
         ArgumentNullException.ThrowIfNull(items);
         IOrganizerRepository repo = RequireRepository();
-        var changed = new List<(TaskItem Task, int? Previous)>();
-        foreach (TaskItem task in items.OfType<TaskItem>().Where(t => !t.IsMilestone && t.ParentId != milestone?.Id))
+        var changed = new List<(Item Item, int? Previous)>();
+        foreach (Item item in items.Where(i => i.CanBeNested && i.ParentId != parent?.Id))
         {
-            changed.Add((task, task.ParentId));
-            task.ParentId = milestone?.Id;
-            await repo.SaveItemAsync(task);
+            changed.Add((item, item.ParentId));
+            item.ParentId = parent?.Id;
+            await repo.SaveItemAsync(item);
         }
 
         if (changed.Count == 0)
@@ -283,13 +291,13 @@ public sealed partial class MainViewModel
             return;
         }
 
-        string what = Describe(changed.Select(c => (Item)c.Task).ToList());
-        RecordUndo($"milestone change of {what}", async () =>
+        string what = Describe(changed.Select(c => c.Item).ToList());
+        RecordUndo(parent is TaskItem || items[0] is TaskItem ? $"milestone change of {what}" : $"move of {what}", async () =>
         {
-            foreach ((TaskItem task, int? previous) in changed)
+            foreach ((Item item, int? previous) in changed)
             {
-                task.ParentId = previous;
-                await repo.SaveItemAsync(task);
+                item.ParentId = previous;
+                await repo.SaveItemAsync(item);
             }
         });
     });

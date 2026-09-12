@@ -221,7 +221,7 @@ public sealed class OrganizerTools
     }
 
     [McpServerTool(Name = "create_item", Title = "Create item", Destructive = false, OpenWorld = false)]
-    [Description("Creates an item at the end of a list and returns it with its new id. Type-specific fields must match the list type: status and labels for issues, done/due/parent/isMilestone for tasks, priority for issues and tasks.")]
+    [Description("Creates an item at the end of a list and returns it with its new id. Type-specific fields must match the list type: status and labels for issues, done/due/isMilestone for tasks, priority for issues and tasks, parent for tasks (milestone) and notes (parent note).")]
     public async Task<ItemInfo> CreateItem(
         [Description("Name of the project.")] string project,
         [Description("Name of the list.")] string list,
@@ -232,7 +232,7 @@ public sealed class OrganizerTools
         [Description("Issues only: labels.")] string[]? labels = null,
         [Description("Tasks only: true when already done.")] bool? done = null,
         [Description("Tasks only: due date as yyyy-MM-dd.")] string? due = null,
-        [Description("Tasks only: id of the milestone (a task in the same list) this task belongs to.")] int? parent = null,
+        [Description("Tasks and notes: id of the milestone (tasks) or of the parent note (notes) in the same list this item is nested under.")] int? parent = null,
         [Description("Tasks only: true to create a milestone that groups other tasks.")] bool? isMilestone = null,
         [Description("Tags.")] string[]? tags = null,
         CancellationToken ct = default)
@@ -466,14 +466,28 @@ public sealed class OrganizerTools
                     task.Due = ParseDue(patch.Due);
                 }
 
+                if (patch.IsMilestone is { } milestone)
+                {
+                    task.IsMilestone = milestone;
+                }
+
                 if (patch.Parent is { } parent)
                 {
                     task.ParentId = parent > 0 ? ResolveParent(list, task, parent) : null;
                 }
 
-                if (patch.IsMilestone is { } milestone)
+                break;
+
+            case Note note:
+                Reject(patch.Status, list, "status");
+                Reject(patch.Priority, list, "priority");
+                Reject(patch.Labels, list, "labels");
+                Reject(patch.Done, list, "done");
+                Reject(patch.Due, list, "due");
+                Reject(patch.IsMilestone, list, "isMilestone");
+                if (patch.Parent is { } folder)
                 {
-                    task.IsMilestone = milestone;
+                    note.ParentId = folder > 0 ? ResolveParent(list, note, folder) : null;
                 }
 
                 break;
@@ -498,22 +512,43 @@ public sealed class OrganizerTools
             {
                 "status" or "labels" => "issues",
                 "priority" => "issues and tasks",
+                "parent" => "tasks and notes",
                 _ => "tasks",
             };
             throw new McpException($"Field '{field}' applies to {applies} only; list '{list}' has type {EnumNames.ToName(list.Type)}.");
         }
     }
 
-    private static int ResolveParent(ItemList list, TaskItem task, int parent)
+    /// <summary>
+    /// Checks a parent id: the item must exist in the list and be able to hold items (a milestone,
+    /// a note); a note cannot be moved under itself or one of its own descendants.
+    /// </summary>
+    private static int ResolveParent(ItemList list, Item item, int parent)
     {
-        if (parent == task.Id)
+        string noun = item is Note ? "note" : "task";
+        if (parent == item.Id)
         {
-            throw new McpException("A task cannot be its own parent.");
+            throw new McpException($"A {noun} cannot be its own parent.");
         }
 
-        return list.Items.FirstOrDefault(i => i.Id == parent) is TaskItem
-            ? parent
-            : throw new McpException($"Parent #{parent} not found in list '{list}'.");
+        if (!item.CanBeNested)
+        {
+            throw new McpException("A milestone cannot be nested under another task.");
+        }
+
+        Item target = list.Items.FirstOrDefault(i => i.Id == parent)
+            ?? throw new McpException($"Parent #{parent} not found in list '{list}'.");
+        if (!target.CanHoldItems)
+        {
+            throw new McpException($"Parent #{parent} is not a milestone.");
+        }
+
+        if (item.Id != 0 && ItemTree.IsOrIsUnder(list, target, item))
+        {
+            throw new McpException($"A {noun} cannot be moved under one of its own sub-{noun}s.");
+        }
+
+        return parent;
     }
 
     private static DateOnly? ParseDue(string text)

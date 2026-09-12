@@ -194,6 +194,16 @@
                                     <FontIcon Glyph="&#xE8A7;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <!--  Milestones and notes hold items: create one nested under this node  -->
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewChildItemCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="{x:Bind NewChildText, Mode=OneWay}"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(CanHoldItems), Mode=OneWay}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.RenameCommand}"
                                 CommandParameter="{x:Bind}"

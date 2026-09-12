@@ -23,7 +23,7 @@ public sealed record ListInfo(string Project, string Name, string Type, int Item
 
 /// <summary>
 /// An item as returned by the tools. Type-specific fields are present only for the matching list
-/// type (issues: status, priority, labels; tasks: done, due, priority, parent, isMilestone);
+/// type (issues: status, priority, labels; tasks: done, due, priority, parent, isMilestone; notes: parent);
 /// <see cref="Body"/> and <see cref="FilePath"/> only when requested.
 /// </summary>
 public sealed record ItemInfo
@@ -50,6 +50,7 @@ public sealed record ItemInfo
     /// <summary><c>yyyy-MM-dd</c>.</summary>
     public string? Due { get; init; }
 
+    /// <summary>Tasks: the milestone; notes: the parent note (folder).</summary>
     public int? Parent { get; init; }
 
     public bool? IsMilestone { get; init; }
@@ -97,6 +98,7 @@ public sealed record ItemInfo
                 Parent = task.ParentId,
                 IsMilestone = task.IsMilestone,
             },
+            Note note => info with { Parent = note.ParentId },
             _ => info,
         };
     }
@@ -129,7 +131,7 @@ public sealed class ItemPatch
     [Description("Tasks only: due date as yyyy-MM-dd, or \"\" to clear.")]
     public string? Due { get; set; }
 
-    [Description("Tasks only: id of the milestone (a task in the same list) this task belongs to; 0 to detach.")]
+    [Description("Tasks and notes: id of the milestone (tasks) or of the parent note (notes) in the same list this item is nested under; 0 to move it to the top level.")]
     public int? Parent { get; set; }
 
     [Description("Tasks only: true to mark the task as a milestone that groups other tasks.")]

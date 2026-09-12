@@ -134,6 +134,10 @@ public sealed class ItemMapper
                 task.ParentId = GetInt(doc, FrontMatterKeys.Parent, where);
                 task.IsMilestone = GetBool(doc, FrontMatterKeys.Milestone, where) ?? false;
                 break;
+
+            case Note note:
+                note.ParentId = GetInt(doc, FrontMatterKeys.Parent, where);
+                break;
         }
 
         foreach (var kv in doc.FrontMatter)
@@ -187,6 +191,14 @@ public sealed class ItemMapper
                 if (task.IsMilestone)
                 {
                     fm[FrontMatterKeys.Milestone] = true;
+                }
+
+                break;
+
+            case Note note:
+                if (note.ParentId is { } folder)
+                {
+                    fm[FrontMatterKeys.Parent] = folder;
                 }
 
                 break;
