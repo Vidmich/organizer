@@ -35,7 +35,11 @@ public sealed class FileOrganizerStoreTests : IDisposable
         def.Name.Should().Be(Project.DefaultName);
         def.IsDefault.Should().BeTrue();
         def.Created.Should().Be(T0);
-        def.Lists.Should().BeEmpty();
+        var notes = def.Lists.Should().ContainSingle("a fresh data folder starts with one notes list").Subject;
+        notes.Name.Should().Be(FileOrganizerStore.DefaultListName);
+        notes.Type.Should().Be(ListType.Notes);
+        notes.Items.Should().BeEmpty();
+        _tmp.ReadFile($"{Project.DefaultName}/Notes/_list.md").Should().Be("---\ntype: notes\nnextId: 1\norder: 0\ncreated: 2026-09-11T10:15:00+00:00\n---\n");
     }
 
     [Fact]
@@ -122,8 +126,10 @@ public sealed class FileOrganizerStoreTests : IDisposable
 
         var projects = await _store.LoadAllAsync();
 
-        projects.Single().IsDefault.Should().BeTrue();
+        var def = projects.Single();
+        def.IsDefault.Should().BeTrue();
         File.Exists(_tmp.Sub(Project.DefaultName, "_project.md")).Should().BeTrue("metadata is added when missing");
+        def.Lists.Should().BeEmpty("only a brand-new data folder gets the default Notes list");
     }
 
     [Fact]

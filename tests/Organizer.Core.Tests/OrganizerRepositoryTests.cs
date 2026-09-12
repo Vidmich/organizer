@@ -119,7 +119,7 @@ public sealed class OrganizerRepositoryTests : IDisposable
         renamed.PreviousName.Should().Be("Issues");
         renamed.List!.Name.Should().Be("Bugs");
 
-        p.Lists.Should().Equal(tasks);
+        p.Lists.Should().Equal(_repo.FindList(p, "Notes")!, tasks);
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class OrganizerRepositoryTests : IDisposable
         await _repo.MoveListAsync(b, q);
         await _repo.MoveListAsync(b, q);
 
-        p.Lists.Should().Equal(a);
+        p.Lists.Should().Equal([a, _repo.FindList(p, "Notes")!], "lists left out of the reorder go last");
         q.Lists.Should().Equal(c, b);
         _repo.FindList(q, "B").Should().BeSameAs(b);
         _events.Select(e => e.Kind).Should().Equal(ChangeKind.ListsReordered, ChangeKind.ListMoved);
@@ -176,7 +176,7 @@ public sealed class OrganizerRepositoryTests : IDisposable
     public async Task Mutations_are_serialized()
     {
         await _repo.LoadAsync();
-        var list = await _repo.CreateListAsync(_repo.DefaultProject!, "Notes", ListType.Notes);
+        var list = _repo.FindList(_repo.DefaultProject!, "Notes")!;
 
         var items = await Task.WhenAll(Enumerable.Range(0, 50)
             .Select(i => Task.Run(() => _repo.CreateItemAsync(list, new Note { Title = $"n{i}" }))));

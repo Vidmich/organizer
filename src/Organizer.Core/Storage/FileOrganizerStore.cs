@@ -17,6 +17,9 @@ namespace Organizer.Core.Storage;
 /// </summary>
 public sealed class FileOrganizerStore : IOrganizerStore
 {
+    /// <summary>Name of the notes list created together with a brand-new default project.</summary>
+    public const string DefaultListName = "Notes";
+
     private readonly ItemMapper _mapper;
     private readonly IFileDeleter _deleter;
     private readonly TimeProvider _time;
@@ -826,11 +829,17 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
     // ---------------------------------------------------------------- metadata files
 
+    /// <summary>
+    /// Creates the default project when it is missing. A brand-new data folder also gets an empty
+    /// <see cref="DefaultListName"/> list so the tree is not empty on first start; a pre-existing
+    /// folder that only lacks its metadata is left as is (the user may have removed that list).
+    /// </summary>
     private async Task EnsureDefaultProjectAsync(CancellationToken ct)
     {
         string path = Path.Combine(RootPath, Project.DefaultName);
         string metaPath = Path.Combine(path, Project.MetadataFileName);
-        if (Directory.Exists(path) && File.Exists(metaPath))
+        bool existed = Directory.Exists(path);
+        if (existed && File.Exists(metaPath))
         {
             return;
         }
@@ -840,6 +849,11 @@ public sealed class FileOrganizerStore : IOrganizerStore
         var project = new Project(Project.DefaultName, path) { IsDefault = true, Created = Now() };
         await WriteProjectMetadataAsync(project, new ProjectMetadata { IsDefault = true, Created = project.Created }, ct)
             .ConfigureAwait(false);
+
+        if (!existed)
+        {
+            await CreateListAsync(project, DefaultListName, ListType.Notes, ct).ConfigureAwait(false);
+        }
     }
 
     private async Task<ProjectMetadata?> ReadProjectMetadataAsync(string metaPath, CancellationToken ct)

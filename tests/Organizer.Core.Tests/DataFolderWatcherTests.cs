@@ -25,7 +25,7 @@ public sealed class DataFolderWatcherTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _repo.LoadAsync();
-        _notes = await _repo.CreateListAsync(_repo.DefaultProject!, "Notes", ListType.Notes);
+        _notes = _repo.FindList(_repo.DefaultProject!, "Notes")!;
         _repo.Changed += (_, e) => _events.Add(e);
     }
 
@@ -260,7 +260,7 @@ public sealed class DataFolderWatcherIntegrationTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _repo.LoadAsync();
-        _notes = await _repo.CreateListAsync(_repo.DefaultProject!, "Notes", ListType.Notes);
+        _notes = _repo.FindList(_repo.DefaultProject!, "Notes")!;
         _repo.Changed += (_, e) =>
         {
             lock (_events)

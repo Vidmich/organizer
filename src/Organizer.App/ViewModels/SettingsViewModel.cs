@@ -100,7 +100,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
 
         string message = $"Organizer will use\n{folder}\n\nExisting data stays where it is; "
-            + (HasOrganizerData(folder) ? "the projects found in the new folder are shown." : "the new folder starts with an empty 'No project'.");
+            + (HasOrganizerData(folder) ? "the projects found in the new folder are shown." : "the new folder starts with a 'No project' holding an empty Notes list.");
         if (!await _dialogs.ConfirmAsync("Switch to this folder?", message, "Switch"))
         {
             return;
