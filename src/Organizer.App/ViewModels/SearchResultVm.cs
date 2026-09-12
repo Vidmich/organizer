@@ -49,17 +49,18 @@ public sealed class SearchResultVm
     public override string ToString() => Title;
 }
 
-/// <summary>The hits of one project on the results page, in rank order.</summary>
+/// <summary>The hits of one group on a results page (a project on the global page, a list on the project page), in rank order.</summary>
 public sealed class SearchGroupVm : List<SearchResultVm>
 {
-    public SearchGroupVm(string project, string glyph, IEnumerable<SearchResultVm> hits)
+    public SearchGroupVm(string title, string glyph, IEnumerable<SearchResultVm> hits)
         : base(hits)
     {
-        Project = project;
+        Title = title;
         Glyph = glyph;
     }
 
-    public string Project { get; }
+    /// <summary>Header text: the project or list name.</summary>
+    public string Title { get; }
 
     public string Glyph { get; }
 

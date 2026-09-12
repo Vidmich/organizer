@@ -26,6 +26,12 @@ public sealed class NavigationService : INavigationService
 
     public void NavigateHome() => Navigate(typeof(HomePage), null, target: null);
 
+    public void NavigateToProject(Project project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        Navigate(typeof(ProjectPage), project, project);
+    }
+
     public void NavigateToList(ItemList list)
     {
         ArgumentNullException.ThrowIfNull(list);
@@ -75,6 +81,9 @@ public sealed class NavigationService : INavigationService
         {
             switch (CurrentTarget)
             {
+                case Project project:
+                    NavigateToProject(project);
+                    break;
                 case ItemList list:
                     NavigateToList(list);
                     break;

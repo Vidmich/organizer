@@ -27,6 +27,9 @@ public interface INavigationService
     /// <summary>Shows the start page (nothing selected).</summary>
     void NavigateHome();
 
+    /// <summary>Shows the project page: its lists and a search over its items.</summary>
+    void NavigateToProject(Project project);
+
     void NavigateToList(ItemList list);
 
     void NavigateToItem(Item item);

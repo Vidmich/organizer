@@ -1098,6 +1098,9 @@ public sealed partial class MainViewModel : ObservableObject
     {
         switch (node)
         {
+            case ProjectNodeVm project:
+                _navigation.NavigateToProject(project.Model);
+                break;
             case ListNodeVm list:
                 _navigation.NavigateToList(list.Model);
                 break;
@@ -1139,12 +1142,19 @@ public sealed partial class MainViewModel : ObservableObject
     /// "Notes 2" when taken) and selects it; the user renames it in the tree (F2) if they want
     /// another name. Called from the project node's "New list ▸" menu.
     /// </summary>
-    public Task NewListAsync(ProjectNodeVm project, ListType type) => RunAsync("Create list", async () =>
+    public Task NewListAsync(ProjectNodeVm project, ListType type) => NewListAsync(project.Model, type);
+
+    /// <summary>Creates a list in <paramref name="project"/> (see the node overload); used by the project page.</summary>
+    public Task NewListAsync(Project project, ListType type) => RunAsync("Create list", async () =>
     {
         IOrganizerRepository repo = RequireRepository();
-        ItemList list = await repo.CreateListAsync(project.Model, repo.NextListName(project.Model, type), type);
+        ItemList list = await repo.CreateListAsync(project, repo.NextListName(project, type), type);
         ListNodeVm? node = EnsureListNode(list); // open, so the "+ New item" row shows right away
-        project.IsExpanded = true;
+        if (node is not null)
+        {
+            node.Project.IsExpanded = true;
+        }
+
         SelectNode(node);
     });
 
