@@ -160,7 +160,10 @@ public sealed class ListNodeVm : TreeNodeViewModel
         {
             if (ReferenceEquals(Owner.SelectedNode, placeholder))
             {
-                Owner.SelectNode(this); // same page (the list), so the TreeView does not fall back to Home
+                // Keep a selection so the TreeView does not fall back to Home, but leave the page
+                // alone: it is the list, or the draft that is being created right now (the
+                // ItemAdded event arrives before the save has finished).
+                Owner.SelectNodeQuietly(this);
             }
 
             Children.Remove(placeholder);

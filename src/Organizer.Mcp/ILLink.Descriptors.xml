@@ -1,0 +1,11 @@
+<!--
+  Trimming roots for hosts that publish with PublishTrimmed (Organizer.App). Kestrel's
+  configuration loader enumerates an X509Certificate2Collection on startup; the trimmer drops the
+  collection's enumerator, and the trimmed app then fails with "Method 'GetEnumerator' ... does not
+  have an implementation" when the MCP server starts. Keeping the type whole avoids that.
+-->
+<linker>
+  <assembly fullname="System.Security.Cryptography">
+    <type fullname="System.Security.Cryptography.X509Certificates.X509Certificate2Collection" preserve="all" />
+  </assembly>
+</linker>

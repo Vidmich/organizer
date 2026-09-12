@@ -345,8 +345,9 @@
         </Grid.RowDefinitions>
 
         <!--
-            Custom title bar: app name, search box, data path. Draggable except for the search box, which is
-            registered as a pass-through region in code; caption buttons are native.
+            Custom title bar: app name and search box (the data folder is shown on the Home and Settings pages).
+            Draggable except for the search box, which is registered as a pass-through region in code; caption
+            buttons are native.
         -->
         <Grid x:Name="AppTitleBar" Grid.Row="0" SizeChanged="AppTitleBar_SizeChanged">
             <Grid.ColumnDefinitions>
@@ -354,7 +355,6 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition x:Name="RightPaddingColumn" Width="0" />
             </Grid.ColumnDefinitions>
             <Image
@@ -416,16 +416,6 @@
                     </DataTemplate>
                 </AutoSuggestBox.ItemTemplate>
             </AutoSuggestBox>
-            <TextBlock
-                Grid.Column="4"
-                MaxWidth="360"
-                Margin="0,0,12,0"
-                VerticalAlignment="Center"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="{x:Bind ViewModel.DataPath, Mode=OneWay}"
-                TextTrimming="CharacterEllipsis"
-                TextWrapping="NoWrap" />
         </Grid>
 
         <!--  Body: tree | splitter | content  -->

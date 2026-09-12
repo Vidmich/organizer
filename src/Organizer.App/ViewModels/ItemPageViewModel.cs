@@ -71,6 +71,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private string _listPath = "";
     private bool _loading;
     private bool _saving;
+    private Task<bool>? _saveInFlight;
     private bool _previewStale;
     private bool _syncingSettings;
     private bool _disposed;
@@ -655,8 +656,11 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
 
         CancelAutosave();
+        var completion = new TaskCompletionSource<bool>();
+        _saveInFlight = completion.Task;
         IsSaving = true;
         _saving = true;
+        bool clean = false;
         try
         {
             ApplyToModel();
@@ -690,6 +694,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             }
 
             IsDirty = ComputeDirty();
+            clean = true;
             return true;
         }
         catch (Exception ex)
@@ -702,12 +707,21 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         {
             _saving = false;
             IsSaving = false;
+            _saveInFlight = null;
+            completion.SetResult(clean);
         }
     }
 
     /// <summary>Navigation guard: offers to save unsaved changes. False means "stay here".</summary>
     public async Task<bool> ConfirmLeaveAsync()
     {
+        if (_saveInFlight is { } saving)
+        {
+            // A save (Ctrl+S, autosave, a draft being created) is writing right now: judge the
+            // state it leaves behind instead of asking about changes on their way to disk.
+            await saving;
+        }
+
         if (!IsDirty || IsDeleted)
         {
             return true;

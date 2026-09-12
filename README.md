@@ -116,7 +116,12 @@ dotnet run --project src/Organizer.App -p:Platform=x64
 
 which restores, builds, runs `Test-Coverage.ps1`, publishes the
 self-contained app twice (`WindowsPackageType=None` → zip, `=MSIX` → package) and writes
-`SHA256SUMS.txt`. The version comes from `<Version>` in `Directory.Build.props` (`-Version` or a
+`SHA256SUMS.txt`. Published builds are trimmed (`PublishTrimmed` in `Organizer.App.csproj`):
+unused parts of the runtime, of ASP.NET Core and of the WinRT projections are dropped, which
+roughly halves the output. JSON therefore goes through source-generated contracts only
+(`SettingsJsonContext`, `McpJsonContext`), and reflection-based `System.Text.Json` is switched
+off in every build and in the MCP tests so a missing contract fails early instead of in a
+published build. The version comes from `<Version>` in `Directory.Build.props` (`-Version` or a
 `v1.2.3` tag overrides it); the MSIX Publisher is stamped from the signing certificate's subject.
 `scripts\New-DevCert.ps1` makes a self-signed development certificate (`CN=Organizer Dev`,
 password `organizer`) and `scripts\New-Logos.ps1` regenerates the package logos.

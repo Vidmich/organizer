@@ -898,6 +898,25 @@ public sealed partial class MainViewModel : ObservableObject
         _ => null,
     };
 
+    /// <summary>
+    /// <see cref="SelectNode"/> without showing the node's page: for selection moves that only keep
+    /// the tree consistent (the selected "+ New note" row disappearing), where the current page,
+    /// possibly a draft being saved, must stay and must not be asked about unsaved changes.
+    /// </summary>
+    public void SelectNodeQuietly(TreeNodeViewModel? node)
+    {
+        bool was = _suppressNavigation;
+        _suppressNavigation = true;
+        try
+        {
+            SelectNode(node);
+        }
+        finally
+        {
+            _suppressNavigation = was;
+        }
+    }
+
     /// <summary>Selects <paramref name="node"/> in the view model and the TreeView (expanding its ancestors).</summary>
     public void SelectNode(TreeNodeViewModel? node)
     {

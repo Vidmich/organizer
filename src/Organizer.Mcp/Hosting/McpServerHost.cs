@@ -32,7 +32,6 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
     /// <summary>Path of the health endpoint.</summary>
     public const string HealthPath = "/health";
 
-    private static readonly JsonSerializerOptions HealthJson = new(JsonSerializerDefaults.Web);
 
     private readonly IRepositoryAccessor _repositories;
     private readonly ILoggerFactory _loggers;
@@ -190,20 +189,22 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
                 o.ServerInstructions = ServerInstructions;
             })
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<OrganizerTools>()
+            .WithTools<OrganizerTools>(McpJson.Options)
             .WithResources<OrganizerResources>();
 
         WebApplication app = builder.Build();
         app.MapMcp(McpEndpoint.Path);
-        app.MapGet(HealthPath, (IRepositoryAccessor repositories) =>
+        // A RequestDelegate, not a minimal-API lambda: parameter binding by reflection is trimmed away.
+        app.MapGet(HealthPath, context =>
         {
-            var repository = repositories.Current;
+            var repository = context.RequestServices.GetRequiredService<IRepositoryAccessor>().Current;
             var report = new HealthReport(
                 "ok",
                 Version,
                 repository?.Store.RootPath,
                 repository is { IsLoaded: true } ? repository.Projects.Count : 0);
-            return Results.Text(JsonSerializer.Serialize(report, HealthJson), "application/json");
+            context.Response.ContentType = "application/json";
+            return context.Response.WriteAsync(JsonSerializer.Serialize(report, McpJsonContext.Default.HealthReport), context.RequestAborted);
         });
         return app;
     }

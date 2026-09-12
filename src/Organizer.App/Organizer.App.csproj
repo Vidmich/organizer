@@ -25,6 +25,17 @@
     <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
     <AppxPackageDir Condition="'$(AppxPackageDir)' == ''">$(MSBuildProjectDirectory)\bin\AppPackages\</AppxPackageDir>
     <UseRidGraph>true</UseRidGraph>
+    <!--
+      Published builds (portable zip and MSIX) are trimmed: the unused parts of the runtime, the
+      ASP.NET Core shared framework and the WinRT projections go, ~200 MB -> ~90 MB. JSON is
+      source-generated everywhere (SettingsJsonContext, McpJsonContext), so reflection-based
+      serialization is off in every build to keep Debug runs honest. IL2104 only reports that the
+      Windows SDK projection and WinRT.Runtime carry trim warnings of their own; CsWinRT resolves
+      those at compile time.
+    -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <NoWarn>$(NoWarn);IL2104</NoWarn>
     <ApplicationIcon>Assets\Organizer.ico</ApplicationIcon>
     <!-- Task 13: Program.Main decides single-instance redirection before XAML starts. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>

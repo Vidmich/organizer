@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Organizer.Core.Storage;
@@ -113,6 +114,16 @@ public sealed class McpTestHost : IAsyncDisposable
         return text[prefix.Length..];
     }
 
+    /// <summary>
+    /// The test process runs with reflection-based JSON off (like the trimmed app), so anonymous
+    /// argument objects are turned into <see cref="JsonElement"/>s here with an explicit
+    /// reflection resolver; the client then sends them as-is.
+    /// </summary>
+    private static readonly JsonSerializerOptions ArgumentJson = new(JsonSerializerDefaults.Web)
+    {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
+    };
+
     private static IReadOnlyDictionary<string, object?>? ToArguments(object? args)
     {
         if (args is null)
@@ -128,7 +139,8 @@ public sealed class McpTestHost : IAsyncDisposable
         var result = new Dictionary<string, object?>();
         foreach (var property in args.GetType().GetProperties())
         {
-            result[property.Name] = property.GetValue(args);
+            object? value = property.GetValue(args);
+            result[property.Name] = value is null ? null : JsonSerializer.SerializeToElement(value, value.GetType(), ArgumentJson);
         }
 
         return result;

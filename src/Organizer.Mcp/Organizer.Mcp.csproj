@@ -4,6 +4,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Organizer.Mcp</RootNamespace>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The app publishes trimmed: analyze this assembly for trim-unsafe code at build time. -->
+    <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
 
   <ItemGroup>
@@ -21,6 +23,11 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Organizer.Mcp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded so the trimmer applies it whenever this assembly is part of a trimmed app; see the file. -->
+    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
   </ItemGroup>
 
 </Project>
