@@ -69,17 +69,34 @@ public class ItemMapperTests
     }
 
     [Fact]
-    public void Note_parent_is_read_and_written_like_a_task_parent()
+    public void Parent_is_a_task_field_only()
     {
         var doc = FrontMatterSerializer.Parse("---\nid: 3\ntitle: Pancakes\nparent: 2\ntags: []\norder: 0\n---\n");
 
         var note = Mapper.ToItem(doc, ListType.Notes).Should().BeOfType<Note>().Subject;
-        note.ParentId.Should().Be(2);
-        note.ExtraFields.Should().BeEmpty("parent is a known key for notes");
+        note.ParentId.Should().BeNull("notes sit in folders, not under notes");
+        note.ExtraFields.Should().BeEmpty("parent is a known key and is dropped for notes");
 
-        Mapper.ToDocument(note).FrontMatter.Keys.Should().Equal("id", "title", "parent", "tags", "order", "created", "updated");
-        Mapper.ToDocument(new Note { Id = 1, Title = "top" }).FrontMatter.Keys.Should().NotContain("parent");
+        Mapper.ToDocument(note).FrontMatter.Keys.Should().Equal("id", "title", "tags", "order", "created", "updated");
+        Mapper.ToDocument(new Note { Id = 1, Title = "top", ParentId = 2 }).FrontMatter.Keys.Should().NotContain("parent");
         Mapper.ToDocument(new Issue { Id = 1, Title = "i", ParentId = 5 }).FrontMatter.Keys.Should().NotContain("parent", "issues do not nest");
+        Mapper.ToDocument(new TaskItem { Id = 1, Title = "t", ParentId = 5 }).FrontMatter["parent"].Should().Be(5);
+    }
+
+    [Fact]
+    public void Folder_metadata_round_trips()
+    {
+        var doc = FrontMatterSerializer.Parse("---\ncreated: 2026-09-11T10:15:00+02:00\ncolor: red\n---\nRecipes to try\n");
+
+        var meta = Mapper.ToFolderMetadata(doc, "Recipes");
+
+        meta.Created.Should().Be(new DateTimeOffset(2026, 9, 11, 10, 15, 0, TimeSpan.FromHours(2)));
+        meta.Description.Should().Be("Recipes to try\n");
+        meta.ExtraFields.Keys.Should().Equal("color");
+
+        var written = Mapper.ToDocument(meta);
+        written.FrontMatter.Keys.Should().Equal("created", "color");
+        written.Body.Should().Be("Recipes to try\n");
     }
 
     [Fact]

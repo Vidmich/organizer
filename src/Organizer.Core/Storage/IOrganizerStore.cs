@@ -74,6 +74,26 @@ public interface IOrganizerStore
     /// <summary>Applies a new manual order (see <see cref="ManualOrder"/>). Only items whose order actually changed are rewritten.</summary>
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
 
+    // ---------------------------------------------------------------- folders of notes lists
+
+    /// <summary>"New folder", or "New folder 2", ... when that name is taken under <paramref name="parent"/> (null = the list's top level).</summary>
+    string NextFolderName(ItemList list, NoteFolder? parent);
+
+    /// <summary>Creates a sub-folder (directory + <c>_folder.md</c>) under <paramref name="parent"/> or at the top level of a notes list.</summary>
+    Task<NoteFolder> CreateFolderAsync(ItemList list, NoteFolder? parent, string name, CancellationToken ct = default);
+
+    /// <summary>Renames the directory; the folder's items and sub-folders keep their instances.</summary>
+    Task RenameFolderAsync(NoteFolder folder, string newName, CancellationToken ct = default);
+
+    /// <summary>Moves the directory under <paramref name="target"/> (null = the top level) within the same list.</summary>
+    Task MoveFolderAsync(NoteFolder folder, NoteFolder? target, CancellationToken ct = default);
+
+    /// <summary>Deletes the directory with everything in it (Recycle Bin); the items inside are detached.</summary>
+    Task DeleteFolderAsync(NoteFolder folder, CancellationToken ct = default);
+
+    /// <summary>Writes <c>_folder.md</c> (description, created).</summary>
+    Task SaveFolderAsync(NoteFolder folder, CancellationToken ct = default);
+
     // ---------------------------------------------------------------- reloading after external changes
 
     /// <summary>

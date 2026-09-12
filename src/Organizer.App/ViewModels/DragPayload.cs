@@ -3,16 +3,17 @@ using Organizer.Core.Model;
 namespace Organizer.App.ViewModels;
 
 /// <summary>
-/// What is being dragged inside the app: items of one list, or one list. Drags never leave the
-/// process, so the payload is kept in <see cref="Current"/> for the duration of the operation
-/// instead of being serialised into the data package.
+/// What is being dragged inside the app: items of one list, one list, or one folder of a notes
+/// list. Drags never leave the process, so the payload is kept in <see cref="Current"/> for the
+/// duration of the operation instead of being serialised into the data package.
 /// </summary>
 public sealed class DragPayload
 {
-    private DragPayload(IReadOnlyList<Item> items, ItemList? list)
+    private DragPayload(IReadOnlyList<Item> items, ItemList? list, NoteFolder? folder = null)
     {
         Items = items;
         List = list;
+        Folder = folder;
     }
 
     /// <summary>The payload of the drag in progress, or null.</summary>
@@ -21,8 +22,11 @@ public sealed class DragPayload
     /// <summary>Dragged items (all from <see cref="SourceList"/>); empty when a list is dragged.</summary>
     public IReadOnlyList<Item> Items { get; }
 
-    /// <summary>The dragged list, or null when items are dragged.</summary>
+    /// <summary>The dragged list, or null when items or a folder are dragged.</summary>
     public ItemList? List { get; }
+
+    /// <summary>The dragged folder, or null when items or a list are dragged.</summary>
+    public NoteFolder? Folder { get; }
 
     /// <summary>The list the dragged items belong to.</summary>
     public ItemList? SourceList => Items.Count > 0 ? Items[0].List : null;
@@ -52,9 +56,15 @@ public sealed class DragPayload
         return Current = new DragPayload([], list);
     }
 
+    public static DragPayload BeginFolder(NoteFolder folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        return Current = new DragPayload([], null, folder);
+    }
+
     public static void End() => Current = null;
 
-    public override string ToString() => List is not null ? $"list {List}" : $"{Items.Count} item(s) of {SourceList}";
+    public override string ToString() => List is not null ? $"list {List}" : Folder is not null ? $"folder {Folder}" : $"{Items.Count} item(s) of {SourceList}";
 }
 
 /// <summary>

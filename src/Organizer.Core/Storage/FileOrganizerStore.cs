@@ -9,6 +9,8 @@ namespace Organizer.Core.Storage;
 /// <summary>
 /// <see cref="IOrganizerStore"/> over the folder layout from task 02:
 /// <c>&lt;root&gt;/&lt;project&gt;/&lt;list&gt;/NNNN-slug.md</c> with <c>_project.md</c> / <c>_list.md</c> metadata.
+/// A notes list may hold sub-folders (<see cref="NoteFolder"/>, any depth, <c>_folder.md</c> metadata)
+/// whose note files belong to the list like the ones at its top level.
 /// <para>
 /// All file writes are atomic (temp file + move) and recorded in <see cref="SelfWrites"/>.
 /// Id allocation is serialized per list. Deletes go through <see cref="IFileDeleter"/>
@@ -130,14 +132,21 @@ public sealed class FileOrganizerStore : IOrganizerStore
             Created = meta.Created,
         };
 
-        foreach (string file in Directory.EnumerateFiles(listPath, "*.md"))
+        if (list.Type == ListType.Notes)
+        {
+            foreach (string dir in Directory.EnumerateDirectories(listPath))
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!IsIgnoredFolder(dir))
+                {
+                    await LoadFolderAsync(list, null, dir, ct).ConfigureAwait(false);
+                }
+            }
+        }
+
+        foreach (string file in ItemFiles(list))
         {
             ct.ThrowIfCancellationRequested();
-            if (!SlugHelper.TryParseItemFileName(file, out _, out _))
-            {
-                continue;
-            }
-
             var item = await LoadItemAsync(list, file, ct).ConfigureAwait(false);
             if (item is not null)
             {
@@ -169,17 +178,248 @@ public sealed class FileOrganizerStore : IOrganizerStore
             return null;
         }
 
+        string directory = Path.GetDirectoryName(filePath) ?? "";
+        NoteFolder? folder = null;
+        if (!directory.Equals(list.Path, PathGuard.PathComparison))
+        {
+            folder = list.FolderAt(directory);
+            if (folder is null)
+            {
+                _logger.LogWarning("Skipping item file {File}: its folder is not part of list '{List}'", filePath, list);
+                return null;
+            }
+        }
+
         try
         {
             string text = await File.ReadAllTextAsync(filePath, ct).ConfigureAwait(false);
             var item = _mapper.ToItem(FrontMatterSerializer.Parse(text), list.Type, filePath);
             item.List = list;
+            item.Folder = folder;
             return item;
         }
         catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
         {
             _logger.LogError(ex, "Skipping unreadable item file {File}", filePath);
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Creates the <see cref="NoteFolder"/> for a directory (metadata, sub-folders recursively) and
+    /// hooks it into <paramref name="parent"/> or the list's top level. Items are not loaded here;
+    /// see <see cref="ItemFiles"/>.
+    /// </summary>
+    private async Task<NoteFolder> LoadFolderAsync(ItemList list, NoteFolder? parent, string dirPath, CancellationToken ct)
+    {
+        var folder = new NoteFolder(list, parent, Path.GetFileName(dirPath), dirPath);
+        await ReadFolderMetadataIntoAsync(folder, ct).ConfigureAwait(false);
+        IList<NoteFolder> level = parent?.Folders ?? list.Folders;
+        level.Add(folder);
+        SortFolders(level);
+
+        foreach (string dir in Directory.EnumerateDirectories(dirPath))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!IsIgnoredFolder(dir))
+            {
+                await LoadFolderAsync(list, folder, dir, ct).ConfigureAwait(false);
+            }
+        }
+
+        return folder;
+    }
+
+    /// <summary>Every item file of the list: the ones at the top level, then the ones in each folder.</summary>
+    private static IEnumerable<string> ItemFiles(ItemList list) =>
+        ItemFilesIn(list.Path).Concat(list.AllFolders().SelectMany(f => ItemFilesIn(f.Path)));
+
+    /// <summary>The <c>NNNN-slug.md</c> files directly in <paramref name="directory"/>.</summary>
+    private static IEnumerable<string> ItemFilesIn(string directory) =>
+        Directory.Exists(directory)
+            ? Directory.EnumerateFiles(directory, "*.md").Where(f => SlugHelper.TryParseItemFileName(f, out _, out _))
+            : [];
+
+    /// <summary>Item files in <paramref name="directory"/> and every sub-directory that is not a dot-folder.</summary>
+    private static IEnumerable<string> ItemFilesUnder(string directory)
+    {
+        foreach (string file in ItemFilesIn(directory))
+        {
+            yield return file;
+        }
+
+        if (!Directory.Exists(directory))
+        {
+            yield break;
+        }
+
+        foreach (string dir in Directory.EnumerateDirectories(directory))
+        {
+            if (IsIgnoredFolder(dir))
+            {
+                continue;
+            }
+
+            foreach (string file in ItemFilesUnder(dir))
+            {
+                yield return file;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- folders
+
+    public string NextFolderName(ItemList list, NoteFolder? parent)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        IList<NoteFolder> level = parent?.Folders ?? list.Folders;
+        string parentPath = parent?.Path ?? list.Path;
+        for (int n = 1; ; n++)
+        {
+            string candidate = n == 1 ? "New folder" : $"New folder {n}";
+            bool taken = level.Any(f => f.Name.Equals(candidate, PathGuard.PathComparison))
+                || Directory.Exists(PathGuard.Combine(parentPath, candidate));
+            if (!taken)
+            {
+                return candidate;
+            }
+        }
+    }
+
+    public async Task<NoteFolder> CreateFolderAsync(ItemList list, NoteFolder? parent, string name, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        RequireFolderList(list, parent);
+        string folderName = ToFolderName(name);
+        IList<NoteFolder> level = parent?.Folders ?? list.Folders;
+        string path = PathGuard.Combine(parent?.Path ?? list.Path, folderName);
+        if (Directory.Exists(path) || level.Any(f => f.Name.Equals(folderName, PathGuard.PathComparison)))
+        {
+            throw new InvalidOperationException($"A folder named '{folderName}' already exists in '{(parent is null ? list.ToString() : parent.ToString())}'.");
+        }
+
+        var folder = new NoteFolder(list, parent, folderName, path) { Created = Now() };
+        SelfWrites.Mark(path);
+        Directory.CreateDirectory(path);
+        await WriteFolderMetadataAsync(folder, ct).ConfigureAwait(false);
+        level.Add(folder);
+        SortFolders(level);
+        return folder;
+    }
+
+    public Task RenameFolderAsync(NoteFolder folder, string newName, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        string folderName = ToFolderName(newName);
+        if (folderName.Equals(folder.Name, StringComparison.Ordinal))
+        {
+            return Task.CompletedTask;
+        }
+
+        IList<NoteFolder> level = folder.Parent?.Folders ?? folder.List.Folders;
+        string newPath = PathGuard.Combine(folder.Parent?.Path ?? folder.List.Path, folderName);
+        bool caseOnly = folderName.Equals(folder.Name, PathGuard.PathComparison);
+        if (!caseOnly && (Directory.Exists(newPath) || level.Any(f => !ReferenceEquals(f, folder) && f.Name.Equals(folderName, PathGuard.PathComparison))))
+        {
+            throw new InvalidOperationException($"A folder named '{folderName}' already exists next to '{folder.Name}'.");
+        }
+
+        MoveDirectory(folder.Path, newPath);
+        folder.Name = folderName;
+        Rebase(folder, newPath);
+        SortFolders(level);
+        return Task.CompletedTask;
+    }
+
+    public Task MoveFolderAsync(NoteFolder folder, NoteFolder? target, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (ReferenceEquals(folder.Parent, target))
+        {
+            return Task.CompletedTask;
+        }
+
+        if (target is not null)
+        {
+            if (!ReferenceEquals(target.List, folder.List))
+            {
+                throw new InvalidOperationException("A folder cannot be moved to another list.");
+            }
+
+            if (target.IsOrIsUnder(folder))
+            {
+                throw new InvalidOperationException($"Cannot move folder '{folder.Name}' into itself.");
+            }
+        }
+
+        IList<NoteFolder> level = target?.Folders ?? folder.List.Folders;
+        string newPath = PathGuard.Combine(target?.Path ?? folder.List.Path, folder.Name);
+        if (Directory.Exists(newPath) || level.Any(f => f.Name.Equals(folder.Name, PathGuard.PathComparison)))
+        {
+            throw new InvalidOperationException($"A folder named '{folder.Name}' already exists in '{(target is null ? folder.List.ToString() : target.ToString())}'.");
+        }
+
+        MoveDirectory(folder.Path, newPath);
+        (folder.Parent?.Folders ?? folder.List.Folders).Remove(folder);
+        folder.Parent = target;
+        Rebase(folder, newPath);
+        level.Add(folder);
+        SortFolders(level);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteFolderAsync(NoteFolder folder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        PathGuard.EnsureUnder(RootPath, folder.Path);
+        SelfWrites.Mark(folder.Path);
+        if (Directory.Exists(folder.Path))
+        {
+            _deleter.DeleteDirectory(folder.Path);
+        }
+
+        RemoveFolder(folder);
+        return Task.CompletedTask;
+    }
+
+    public Task SaveFolderAsync(NoteFolder folder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        Directory.CreateDirectory(folder.Path);
+        return WriteFolderMetadataAsync(folder, ct);
+    }
+
+    private static void RequireFolderList(ItemList list, NoteFolder? parent)
+    {
+        if (list.Type != ListType.Notes)
+        {
+            throw new InvalidOperationException($"List '{list}' holds {list.Type.ToString().ToLowerInvariant()}; only note lists have folders.");
+        }
+
+        if (parent is not null && !ReferenceEquals(parent.List, list))
+        {
+            throw new ArgumentException($"Folder '{parent}' does not belong to list '{list}'.", nameof(parent));
+        }
+    }
+
+    /// <summary>Takes a folder (with everything below it) out of the model: its items are detached, it leaves its parent's collection.</summary>
+    private static void RemoveFolder(NoteFolder folder)
+    {
+        foreach (Item item in folder.AllItems().ToList())
+        {
+            Detach(item);
+        }
+
+        (folder.Parent?.Folders ?? folder.List.Folders).Remove(folder);
+    }
+
+    private static void SortFolders(IList<NoteFolder> level)
+    {
+        var sorted = level.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        level.Clear();
+        foreach (NoteFolder f in sorted)
+        {
+            level.Add(f);
         }
     }
 
@@ -430,6 +670,10 @@ public sealed class FileOrganizerStore : IOrganizerStore
         var item = template.ListType == list.Type && template.List is null && template.FilePath.Length == 0
             ? template
             : ItemConverter.Convert(template, list.Type);
+        if (item.Folder is { } folder && !ReferenceEquals(folder.List, list))
+        {
+            item.Folder = null; // a folder of another list: the item goes to the top level
+        }
 
         DateTimeOffset now = Now();
         item.Created = now;
@@ -588,10 +832,18 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
     }
 
-    /// <summary>Writes the item to its canonical path, renaming the existing file first if the slug changed.</summary>
+    /// <summary>
+    /// Writes the item to its canonical path (in its folder, see <see cref="Item.Folder"/>), moving
+    /// the existing file first if the slug or the folder changed.
+    /// </summary>
     private async Task WriteItemAsync(Item item, ItemList list, CancellationToken ct)
     {
-        string target = PathGuard.Combine(list.Path, item.FileName);
+        if (item.Folder is { } folder && (!ReferenceEquals(folder.List, list) || !list.AllFolders().Contains(folder)))
+        {
+            item.Folder = null; // the folder is gone (or belongs elsewhere): the file goes to the top level
+        }
+
+        string target = PathGuard.Combine(item.Folder?.Path ?? list.Path, item.FileName);
         string old = item.FilePath;
 
         if (old.Length > 0 && !old.Equals(target, StringComparison.Ordinal))
@@ -623,15 +875,11 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
     private static int MaxItemId(ItemList list) => list.Items.Count == 0 ? 0 : list.Items.Max(i => i.Id);
 
+    /// <summary>The highest item id among the files of the list folder, sub-folders included (ids are unique per list).</summary>
     private static int MaxItemIdOnDisk(string listPath)
     {
         int max = 0;
-        if (!Directory.Exists(listPath))
-        {
-            return max;
-        }
-
-        foreach (string file in Directory.EnumerateFiles(listPath, "*.md"))
+        foreach (string file in ItemFilesUnder(listPath))
         {
             if (SlugHelper.TryParseItemFileName(file, out int id, out _) && id > max)
             {
@@ -724,15 +972,15 @@ public sealed class FileOrganizerStore : IOrganizerStore
         list.Order = meta.Order;
         list.Created = meta.Created;
 
+        if (list.Type == ListType.Notes)
+        {
+            await ReloadFoldersAsync(list, null, actual, ct).ConfigureAwait(false);
+        }
+
         var seen = new HashSet<string>(PathGuard.PathComparer);
-        foreach (string file in Directory.EnumerateFiles(actual, "*.md"))
+        foreach (string file in ItemFiles(list).ToList())
         {
             ct.ThrowIfCancellationRequested();
-            if (!SlugHelper.TryParseItemFileName(file, out _, out _))
-            {
-                continue;
-            }
-
             seen.Add(file);
             await ReloadItemCoreAsync(list, file, ct).ConfigureAwait(false);
         }
@@ -745,6 +993,51 @@ public sealed class FileOrganizerStore : IOrganizerStore
         list.NextId = Math.Max(list.NextId, MaxItemId(list) + 1);
         SortItems(list);
         return list;
+    }
+
+    /// <summary>
+    /// Brings the folders under <paramref name="parent"/> (null = the list's top level) in step with
+    /// the directories in <paramref name="dirPath"/>: new directories get folders, vanished folders
+    /// are removed with their items, the rest keep their instances (name casing and metadata re-read).
+    /// </summary>
+    private async Task ReloadFoldersAsync(ItemList list, NoteFolder? parent, string dirPath, CancellationToken ct)
+    {
+        IList<NoteFolder> level = parent?.Folders ?? list.Folders;
+        var seen = new HashSet<NoteFolder>(ReferenceEqualityComparer.Instance);
+        foreach (string dir in Directory.EnumerateDirectories(dirPath))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (IsIgnoredFolder(dir))
+            {
+                continue;
+            }
+
+            NoteFolder? existing = level.FirstOrDefault(f => f.Path.Equals(dir, PathGuard.PathComparison));
+            if (existing is null)
+            {
+                existing = await LoadFolderAsync(list, parent, dir, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                if (!existing.Path.Equals(dir, StringComparison.Ordinal))
+                {
+                    existing.Name = Path.GetFileName(dir);
+                    Rebase(existing, dir);
+                }
+
+                await ReadFolderMetadataIntoAsync(existing, ct).ConfigureAwait(false);
+                await ReloadFoldersAsync(list, existing, dir, ct).ConfigureAwait(false);
+            }
+
+            seen.Add(existing);
+        }
+
+        foreach (NoteFolder gone in level.Where(f => !seen.Contains(f)).ToList())
+        {
+            RemoveFolder(gone);
+        }
+
+        SortFolders(level);
     }
 
     public async Task<ItemReload> ReloadItemAsync(ItemList list, string filePath, CancellationToken ct = default)
@@ -936,6 +1229,47 @@ public sealed class FileOrganizerStore : IOrganizerStore
         Created = list.Created,
     };
 
+    private async Task ReadFolderMetadataIntoAsync(NoteFolder folder, CancellationToken ct)
+    {
+        string metaPath = Path.Combine(folder.Path, NoteFolder.MetadataFileName);
+        FolderMetadata? meta = null;
+        if (File.Exists(metaPath))
+        {
+            try
+            {
+                string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
+                meta = _mapper.ToFolderMetadata(FrontMatterSerializer.Parse(text), folder.Path);
+            }
+            catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(ex, "Ignoring unreadable {File}", metaPath);
+            }
+        }
+
+        folder.Description = meta?.Description ?? "";
+        folder.Created = meta?.Created ?? default;
+        folder.ExtraFields.Clear();
+        if (meta is not null)
+        {
+            foreach (var kv in meta.ExtraFields)
+            {
+                folder.ExtraFields[kv.Key] = kv.Value;
+            }
+        }
+    }
+
+    private Task WriteFolderMetadataAsync(NoteFolder folder, CancellationToken ct)
+    {
+        var meta = new FolderMetadata { Created = folder.Created, Description = folder.Description };
+        foreach (var kv in folder.ExtraFields)
+        {
+            meta.ExtraFields[kv.Key] = kv.Value;
+        }
+
+        string path = Path.Combine(folder.Path, NoteFolder.MetadataFileName);
+        return WriteTextAsync(path, FrontMatterSerializer.Write(_mapper.ToDocument(meta)), ct);
+    }
+
     // ---------------------------------------------------------------- file system helpers
 
     private async Task WriteTextAsync(string path, string text, CancellationToken ct)
@@ -969,10 +1303,33 @@ public sealed class FileOrganizerStore : IOrganizerStore
         list.Path = newPath;
         foreach (var item in list.Items)
         {
+            if (item.Folder is null && item.FilePath.Length > 0)
+            {
+                item.FilePath = Path.Combine(newPath, Path.GetFileName(item.FilePath));
+            }
+        }
+
+        foreach (NoteFolder folder in list.Folders)
+        {
+            Rebase(folder, Path.Combine(newPath, folder.Name));
+        }
+    }
+
+    /// <summary>Points a folder, its items and its sub-folders at a new directory (rename or move of the folder or of something above it).</summary>
+    private static void Rebase(NoteFolder folder, string newPath)
+    {
+        folder.Path = newPath;
+        foreach (Item item in folder.Items)
+        {
             if (item.FilePath.Length > 0)
             {
                 item.FilePath = Path.Combine(newPath, Path.GetFileName(item.FilePath));
             }
+        }
+
+        foreach (NoteFolder child in folder.Folders)
+        {
+            Rebase(child, Path.Combine(newPath, child.Name));
         }
     }
 

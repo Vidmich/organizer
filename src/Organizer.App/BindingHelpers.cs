@@ -33,6 +33,8 @@ public sealed partial class ListRowTemplateSelector : DataTemplateSelector
 
     public DataTemplate? NoteTemplate { get; set; }
 
+    public DataTemplate? FolderTemplate { get; set; }
+
     public DataTemplate? GroupHeaderTemplate { get; set; }
 
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
@@ -40,6 +42,7 @@ public sealed partial class ListRowTemplateSelector : DataTemplateSelector
         IssueRowVm => IssueTemplate,
         TaskRowVm => TaskTemplate,
         NoteRowVm => NoteTemplate,
+        FolderRowVm => FolderTemplate,
         TaskGroupHeaderVm => GroupHeaderTemplate,
         _ => base.SelectTemplateCore(item),
     };
@@ -54,6 +57,8 @@ public sealed partial class TreeNodeTemplateSelector : DataTemplateSelector
 
     public DataTemplate? ListTemplate { get; set; }
 
+    public DataTemplate? FolderTemplate { get; set; }
+
     public DataTemplate? ItemTemplate { get; set; }
 
     public DataTemplate? NewItemTemplate { get; set; }
@@ -62,6 +67,7 @@ public sealed partial class TreeNodeTemplateSelector : DataTemplateSelector
     {
         ProjectNodeVm => ProjectTemplate,
         ListNodeVm => ListTemplate,
+        FolderNodeVm => FolderTemplate,
         ItemNodeVm => ItemTemplate,
         NewItemNodeVm => NewItemTemplate,
         _ => base.SelectTemplateCore(item),

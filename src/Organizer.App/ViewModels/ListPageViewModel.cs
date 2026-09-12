@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
+using Organizer.Core;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 using Organizer.Core.Storage;
@@ -13,21 +14,33 @@ namespace Organizer.App.ViewModels;
 /// <summary>Row + target of a "Set milestone" request coming from a row's context menu.</summary>
 public sealed record MilestoneAssignment(TaskRowVm Task, TaskRowVm? Milestone);
 
+/// <summary>What the list page shows: a list, or one folder of a notes list (its sub-folders and notes).</summary>
+public sealed record ListScope(ItemList List, NoteFolder? Folder = null)
+{
+    public static ListScope Of(object target) => target switch
+    {
+        ItemList list => new ListScope(list),
+        NoteFolder folder => new ListScope(folder.List, folder),
+        _ => throw new ArgumentException($"Cannot show {target?.GetType().Name ?? "null"} on the list page.", nameof(target)),
+    };
+}
+
 /// <summary>
 /// Where a drag hovers over the rows: an insertion point (<see cref="Index"/> into
 /// <see cref="ListPageViewModel.Rows"/>, 0 … Count) or, with <see cref="Into"/> set, a row to drop
-/// onto (a milestone, a note or the "Unscheduled" header).
+/// onto (a milestone, a folder or the "Unscheduled" header).
 /// </summary>
 public sealed record RowDrop(int Index, object? Into = null);
 
 /// <summary>
-/// View model of <see cref="Views.ListPage"/>: the rows of one <see cref="ItemList"/> filtered and
-/// sorted for display, the selection, and the inline/bulk edit commands. Listens to the repository
-/// so external edits show up live; disposed when the page is navigated away from.
+/// View model of <see cref="Views.ListPage"/>: the rows of one <see cref="ItemList"/> — or of one
+/// folder of a notes list, like a file-system folder: its sub-folders first, then its notes —
+/// filtered and sorted for display, the selection, and the inline/bulk edit commands. Listens to
+/// the repository so external edits show up live; disposed when the page is navigated away from.
 /// </summary>
 public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 {
-    /// <summary>Sort/filter choices per list folder, kept for the session so switching lists and back feels stable.</summary>
+    /// <summary>Sort/filter choices per list / folder, kept for the session so switching and coming back feels stable.</summary>
     private static readonly Dictionary<string, ViewState> StateCache = new(PathGuard.PathComparer);
 
     private readonly MainViewModel _owner;
@@ -42,26 +55,27 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private bool _disposed;
 
     public ListPageViewModel(
-        ItemList list,
+        ListScope scope,
         MainViewModel owner,
         IWorkspaceService workspace,
         IDialogService dialogs,
         IUiDispatcher dispatcher,
         ILogger<ListPageViewModel> logger)
     {
-        List = list ?? throw new ArgumentNullException(nameof(list));
+        ArgumentNullException.ThrowIfNull(scope);
+        List = scope.List;
+        Folder = scope.Folder;
         _owner = owner;
         _dialogs = dialogs;
         _dispatcher = dispatcher;
         _logger = logger;
         _repository = workspace.Repository;
 
-        Type = list.Type;
-        Glyph = TreeGlyphs.ForList(list.Type);
-        SortOptions = BuildSortOptions(list.Type);
+        Type = List.Type;
+        Glyph = Folder is null ? TreeGlyphs.ForList(List.Type) : TreeGlyphs.NoteFolder;
+        SortOptions = BuildSortOptions(List.Type);
         SelectedSort = SortOptions[0];
-        Name = list.Name;
-        Subtitle = list.Project.Name;
+        RefreshHeader();
 
         RestoreState();
         LoadRows();
@@ -77,6 +91,14 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     public ItemList List { get; }
 
+    /// <summary>The folder shown, or null for the list itself (its top level).</summary>
+    public NoteFolder? Folder { get; }
+
+    public bool IsFolder => Folder is not null;
+
+    /// <summary>Key of the sort/filter state: the folder's or the list's path.</summary>
+    private string ScopePath => Folder?.Path ?? List.Path;
+
     public ListType Type { get; }
 
     public string Glyph { get; }
@@ -87,7 +109,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     public bool IsNotes => Type == ListType.Notes;
 
-    public string TypeName => Type switch
+    public string TypeName => Folder is not null ? "Folder" : Type switch
     {
         ListType.Issues => "Issues",
         ListType.Tasks => "Tasks",
@@ -104,9 +126,32 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     public string NewItemText => $"New {Noun}";
 
-    public string EmptyTitle => $"No {Noun}s yet";
+    public string EmptyTitle => Folder is null ? $"No {Noun}s yet" : "This folder is empty";
 
     public string EmptyButtonText => $"Create first {Noun}";
+
+    /// <summary>The folder's description (from its _folder.md); empty for a list.</summary>
+    [ObservableProperty]
+    public partial string Description { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasDescription { get; set; }
+
+    /// <summary>"Created 12 Mar" for a folder; empty for a list.</summary>
+    [ObservableProperty]
+    public partial string FolderInfoText { get; set; } = "";
+
+    /// <summary>Header: name, breadcrumb and folder details from the model.</summary>
+    private void RefreshHeader()
+    {
+        Name = Folder?.Name ?? List.Name;
+        Subtitle = Folder is null
+            ? List.Project.Name
+            : string.Join(" / ", new[] { List.Project.Name, List.Name }.Concat(Folder.Ancestors().Reverse().Select(f => f.Name)));
+        Description = Folder?.Description.Trim() ?? "";
+        HasDescription = Description.Length > 0;
+        FolderInfoText = Folder is { Created: var created } && created != default ? $"Created {ListOptions.Relative(created)}" : "";
+    }
 
     public IReadOnlyList<StatusOption> Statuses => ListOptions.Statuses;
 
@@ -197,26 +242,41 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     // ----- building the view --------------------------------------------------------------------
 
+    /// <summary>Rows for every item in scope: all items of the list, or the ones in the folder and below it (the filter searches those flat).</summary>
     private void LoadRows()
     {
-        var alive = new HashSet<Item>(List.Items, ReferenceEqualityComparer.Instance);
+        var alive = new HashSet<Item>(List.Items.Where(InScope), ReferenceEqualityComparer.Instance);
         foreach (Item stale in _rows.Keys.Where(k => !alive.Contains(k)).ToArray())
         {
             RemoveRow(_rows[stale]);
         }
 
-        foreach (Item item in List.Items)
+        foreach (Item item in alive)
         {
             EnsureRow(item);
         }
     }
 
-    private ItemRowVm EnsureRow(Item item)
+    /// <summary>True when the item belongs to the page: any item of the list, or one in the shown folder or below it.</summary>
+    private bool InScope(Item item) => Folder is null || (item.Folder is { } f && f.IsOrIsUnder(Folder));
+
+    private ItemRowVm? EnsureRow(Item item)
     {
         if (_rows.TryGetValue(item, out ItemRowVm? existing))
         {
+            if (!InScope(item))
+            {
+                RemoveRow(existing); // moved out of the folder
+                return null;
+            }
+
             existing.Refresh();
             return existing;
+        }
+
+        if (!InScope(item))
+        {
+            return null;
         }
 
         ItemRowVm row = item switch
@@ -283,7 +343,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         IsFilteredEmpty = !IsEmpty && shown == 0;
         HasRows = shown > 0;
         CountText = shown == _rows.Count ? Plural(_rows.Count, Noun) : $"{Plural(_rows.Count, Noun)} · {shown} shown";
-        StateCache[List.Path] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted);
+        StateCache[ScopePath] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted);
     }
 
     private List<object> BuildFlatRows(SearchMatcher filter)
@@ -308,9 +368,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Notes as a tree: each note is followed by its sub-notes (indented), every level in the
-    /// selected sort. A quick filter shows the matching notes flat instead, so a hit is never
-    /// hidden under a parent that does not match.
+    /// Notes like a file-system folder: the sub-folders of the shown folder (or of the list's top
+    /// level) first, by name, then the notes directly in it in the selected sort. A quick filter
+    /// searches every note in scope (sub-folders included) and shows the hits flat, with their
+    /// folder, so nothing stays hidden in a folder.
     /// </summary>
     private List<object> BuildNoteRows(SearchMatcher filter)
     {
@@ -319,41 +380,36 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         {
             var hits = all.Where(r => r.Matches(filter)).ToList();
             hits.Sort(SelectedSort.Comparison);
-            hits.ForEach(r => r.SetDepth(0));
+            hits.ForEach(r => r.ShowLocation(Folder));
             return hits.Cast<object>().ToList();
         }
 
-        var children = new Dictionary<int, List<NoteRowVm>>();
-        var top = new List<NoteRowVm>();
-        foreach (NoteRowVm note in all)
-        {
-            if (ItemTree.ParentOf(List, note.Model) is { } parent)
-            {
-                (children.TryGetValue(parent.Id, out List<NoteRowVm>? siblings) ? siblings : children[parent.Id] = []).Add(note);
-            }
-            else
-            {
-                top.Add(note);
-            }
-        }
-
         var result = new List<object>(all.Count);
-        Add(top, 0);
+        SyncFolderRows();
+        result.AddRange(_folderRows);
+        var here = all.Where(r => ReferenceEquals(r.Model.Folder, Folder)).ToList();
+        here.Sort(SelectedSort.Comparison);
+        here.ForEach(r => r.ShowLocation(null));
+        result.AddRange(here);
         return result;
+    }
 
-        void Add(List<NoteRowVm> level, int depth)
+    private readonly List<FolderRowVm> _folderRows = [];
+
+    /// <summary>One row per sub-folder of the scope, by name; existing rows are kept so the ListView does not re-create them.</summary>
+    private void SyncFolderRows()
+    {
+        IList<NoteFolder> folders = Folder?.Folders ?? List.Folders;
+        var rows = new List<FolderRowVm>(folders.Count);
+        foreach (NoteFolder folder in folders)
         {
-            level.Sort(SelectedSort.Comparison);
-            foreach (NoteRowVm note in level)
-            {
-                note.SetDepth(depth);
-                result.Add(note);
-                if (children.TryGetValue(note.Id, out List<NoteRowVm>? kids))
-                {
-                    Add(kids, depth + 1);
-                }
-            }
+            FolderRowVm row = _folderRows.FirstOrDefault(r => ReferenceEquals(r.Model, folder)) ?? new FolderRowVm(this, folder);
+            row.Refresh();
+            rows.Add(row);
         }
+
+        _folderRows.Clear();
+        _folderRows.AddRange(rows);
     }
 
     private List<object> BuildTaskRows(SearchMatcher filter)
@@ -477,7 +533,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     private void RestoreState()
     {
-        if (!StateCache.TryGetValue(List.Path, out ViewState? state))
+        if (!StateCache.TryGetValue(ScopePath, out ViewState? state))
         {
             return;
         }
@@ -613,9 +669,18 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             case ChangeKind.ListRenamed when mine:
             case ChangeKind.ListMoved when mine:
             case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, List.Project):
-                Name = List.Name;
-                Subtitle = List.Project.Name;
+                RefreshHeader();
                 return;
+
+            case ChangeKind.FolderAdded when mine:
+            case ChangeKind.FolderRenamed when mine:
+            case ChangeKind.FolderMoved when mine:
+            case ChangeKind.FolderRemoved when mine:
+            case ChangeKind.FolderChanged when mine:
+                // A removed folder that is (or holds) the shown one: the tree drops the node and navigates away.
+                RefreshHeader();
+                LoadRows();
+                break;
 
             case ChangeKind.ItemAdded when mine:
                 EnsureRow(e.Item!);
@@ -627,6 +692,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                     _rows.Remove(e.PreviousItem);
                     _rows[e.Item!] = replaced;
                     replaced.Attach(e.Item!);
+                    if (!InScope(e.Item!))
+                    {
+                        RemoveRow(replaced); // the file moved to another folder on disk
+                    }
                 }
                 else
                 {
@@ -673,7 +742,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     // ----- commands -----------------------------------------------------------------------------
 
-    /// <summary>"New task" / "New issue" / "New note"; a task or note starts next to the selection (see <see cref="CurrentParentId"/>).</summary>
+    /// <summary>"New task" / "New issue" / "New note"; a task starts next to the selection (see <see cref="CurrentParentId"/>), a note in the shown folder.</summary>
     [RelayCommand]
     private Task NewItem()
     {
@@ -683,12 +752,13 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             template.ParentId = CurrentParentId;
         }
 
+        template.Folder = Folder;
         return CreateAsync(template, Noun);
     }
 
     /// <summary>
-    /// Where a new task / note goes by default: into the selected milestone, or next to the
-    /// selected item (its milestone / parent note); null (top level) when nothing is selected.
+    /// Where a new task goes by default: into the selected milestone, or next to the selected
+    /// task (its milestone); null (unscheduled) when nothing is selected.
     /// </summary>
     private int? CurrentParentId => _selected.FirstOrDefault() switch
     {
@@ -697,23 +767,91 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         null => null,
     };
 
-    /// <summary>"New note inside": a note nested under <paramref name="row"/>.</summary>
+    /// <summary>"New folder": asks for a name and creates a sub-folder of the shown folder / list (notes lists only).</summary>
     [RelayCommand]
-    private Task NewChildNote(NoteRowVm? row)
+    private Task NewFolder() => RunAsync("Create folder", () => _owner.CreateFolderAsync(List, Folder));
+
+    /// <summary>"New note inside" / "New folder inside" on a folder row.</summary>
+    [RelayCommand]
+    private Task NewNoteIn(FolderRowVm? row) => row is null ? Task.CompletedTask : CreateAsync(new Note { Folder = row.Model }, Noun);
+
+    [RelayCommand]
+    private Task NewFolderIn(FolderRowVm? row) => row is null ? Task.CompletedTask : RunAsync("Create folder", () => _owner.CreateFolderAsync(List, row.Model));
+
+    /// <summary>Opens a folder row: shows the folder's page (through the tree selection).</summary>
+    [RelayCommand]
+    private void OpenFolder(FolderRowVm? row)
     {
-        row ??= _selected.OfType<NoteRowVm>().FirstOrDefault();
+        if (row is not null)
+        {
+            _owner.RequestContentFocus();
+            _owner.ShowFolder(row.Model);
+        }
+    }
+
+    /// <summary>Renames a folder row (dialog; the tree offers inline renaming).</summary>
+    [RelayCommand]
+    private Task RenameFolder(FolderRowVm? row) => RunAsync("Rename folder", async () =>
+    {
         if (row is null)
+        {
+            return;
+        }
+
+        IOrganizerRepository repo = RequireRepository();
+        NoteFolder folder = row.Model;
+        IList<NoteFolder> siblings = folder.Parent?.Folders ?? List.Folders;
+        string? name = await _dialogs.PromptAsync("Rename folder", "Name", folder.Name, primaryText: "Rename", validate: text =>
+            string.IsNullOrWhiteSpace(text) ? "Enter a name."
+            : siblings.Any(f => !ReferenceEquals(f, folder) && f.Name.Equals(SlugHelper.ToFolderName(text), StringComparison.OrdinalIgnoreCase)) ? $"A folder named '{SlugHelper.ToFolderName(text)}' already exists here."
+            : null);
+        if (name is not null)
+        {
+            await repo.RenameFolderAsync(folder, name);
+        }
+    });
+
+    /// <summary>Deletes a folder row with everything in it (after confirmation).</summary>
+    [RelayCommand]
+    private Task DeleteFolder(FolderRowVm? row) => RunAsync("Delete folder", async () =>
+    {
+        if (row is null)
+        {
+            return;
+        }
+
+        if (!await _dialogs.ConfirmAsync($"Delete folder '{row.Name}'?", $"The folder with its {row.ContentsText} will be moved to the Recycle Bin.", "Delete", destructive: true))
+        {
+            return;
+        }
+
+        await RequireRepository().DeleteFolderAsync(row.Model);
+    });
+
+    [RelayCommand]
+    private void ShowFolderInExplorer(FolderRowVm? row) => Run("Open folder", () =>
+    {
+        if (row is not null)
+        {
+            ShellLauncher.OpenFolder(row.FolderPath);
+        }
+    });
+
+    /// <summary>Moves the selected notes (or the row) to the shown folder's parent (the list's top level for a top-level folder).</summary>
+    [RelayCommand]
+    private Task MoveUp(ItemRowVm? row)
+    {
+        if (Folder is null)
         {
             return Task.CompletedTask;
         }
 
-        return CreateAsync(new Note { ParentId = row.Id }, Noun);
+        var items = Targets(row).Select(r => r.Model).Where(i => ReferenceEquals(i.Folder, Folder)).ToList();
+        return items.Count == 0 ? Task.CompletedTask : _owner.AssignFolderAsync(items, Folder.Parent);
     }
 
-    /// <summary>Moves the selection (or <paramref name="request"/>'s row) to the top level of the list.</summary>
-    [RelayCommand]
-    private Task MoveToTopLevel(NoteRowVm? row) =>
-        BulkAsync("Move to top level", Targets(row).Where(r => r.Model.CanBeNested && ParentOf(r.Model) is not null), r => r.Model.ParentId = null);
+    /// <summary>Text of the "Move up" menu entry: "Move to 'Recipes'" or "Move to the top level".</summary>
+    public string MoveUpText => Folder?.Parent is { } parent ? $"Move to '{parent.Name}'" : "Move to the top level";
 
     [RelayCommand]
     private Task NewMilestone() => CreateAsync(new TaskItem { IsMilestone = true }, "milestone");
@@ -748,10 +886,6 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         if (targets.Any(t => t is TaskRowVm { Model.IsMilestone: true }))
         {
             message += " Tasks assigned to a deleted milestone become unscheduled.";
-        }
-        else if (targets.Any(t => t is NoteRowVm && ItemTree.ChildrenOf(List, t.Model).Any()))
-        {
-            message += " Notes inside a deleted note move to the top level.";
         }
 
         if (!await _dialogs.ConfirmAsync(title, message, "Delete", destructive: true))
@@ -859,7 +993,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
         bool foreign = !ReferenceEquals(payload.SourceList, List);
         IReadOnlyList<Item> items = payload.Items;
-        var nestable = items.Where(i => i.CanBeNested).ToList(); // tasks (not milestones) or notes
+        var nestable = items.Where(i => i.CanBeNested).ToList(); // tasks (not milestones)
         string what = MainViewModel.Describe(items);
 
         if (drop.Into is not null)
@@ -871,6 +1005,16 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
             switch (drop.Into)
             {
+                case FolderRowVm folderRow:
+                    if (!foreign && items.All(i => ReferenceEquals(i.Folder, folderRow.Model)))
+                    {
+                        return null;
+                    }
+
+                    return new DropPlan(
+                        $"Move {what} into '{folderRow.Name}'",
+                        () => DropAsync(items, foreign, null, anchor: null, after: false, reorder: false, parentChange: false, folder: folderRow.Model, folderChange: true));
+
                 case ItemRowVm { Model.CanHoldItems: true } container when !payload.Contains(container.Model):
                     if (!foreign && nestable.Count == 0)
                     {
@@ -888,7 +1032,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                     }
 
                     return new DropPlan(
-                        container is TaskRowVm ? $"Move {what} to milestone '{TitleOf(container.Id)}'" : $"Move {what} into '{TitleOf(container.Id)}'",
+                        $"Move {what} to milestone '{TitleOf(container.Id)}'",
                         () => DropAsync(items, foreign, container.Id, anchor: null, after: false, reorder: false, parentChange: true));
 
                 case TaskGroupHeaderVm:
@@ -933,7 +1077,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             after = false;
         }
 
-        bool grouped = Type != ListType.Issues;
+        bool grouped = Type == ListType.Tasks;
         int? parent = grouped ? GroupOf(above, below) : null;
         if (!foreign && parent is { } target && items.Any(i => _rows.Keys.FirstOrDefault(k => k.Id == target) is { } t && ItemTree.IsOrIsUnder(List, t, i)))
         {
@@ -941,8 +1085,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
 
         bool parentChange = grouped && (foreign ? parent is not null : nestable.Any(t => ParentOf(t) != parent));
+        // Notes dropped between the rows land in the shown folder (from the filter's flat hit list, too).
+        bool folderChange = IsNotes && (foreign ? Folder is not null : items.Any(i => !ReferenceEquals(i.Folder, Folder)));
         bool reorder = IsManualSort;
-        if (!foreign && !reorder && !parentChange)
+        if (!foreign && !reorder && !parentChange && !folderChange)
         {
             return DropPlan.Refused("Sort by 'Manual order' to reorder");
         }
@@ -954,8 +1100,11 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
         else if (parentChange)
         {
-            caption = parent is { } id ? (IsTasks ? $"Move {what} to milestone '{TitleOf(id)}'" : $"Move {what} into '{TitleOf(id)}'")
-                : IsTasks ? $"Move {what} to Unscheduled" : $"Move {what} to the top level";
+            caption = parent is { } id ? $"Move {what} to milestone '{TitleOf(id)}'" : $"Move {what} to Unscheduled";
+        }
+        else if (folderChange)
+        {
+            caption = Folder is null ? $"Move {what} to the top level" : $"Move {what} into '{Folder.Name}'";
         }
         else
         {
@@ -964,11 +1113,11 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                 : $"Move {what} to the end";
         }
 
-        return new DropPlan(caption, () => DropAsync(items, foreign, parent, anchor, after, reorder, parentChange));
+        return new DropPlan(caption, () => DropAsync(items, foreign, parent, anchor, after, reorder, parentChange, Folder, folderChange));
     }
 
     /// <summary>
-    /// The milestone / parent note (null = top level) an item inserted between <paramref name="above"/>
+    /// The milestone (null = unscheduled) a task inserted between <paramref name="above"/>
     /// and <paramref name="below"/> belongs to: the group of the row below, else of the row above
     /// (a milestone's tasks follow it directly, so right after a milestone means inside it).
     /// </summary>
@@ -987,7 +1136,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         };
     }
 
-    /// <summary>The id of the item's milestone / parent note as the list shows it; a broken parent link counts as top level.</summary>
+    /// <summary>The id of the task's milestone as the list shows it; a broken parent link counts as unscheduled.</summary>
     private int? ParentOf(Item item) => ReferenceEquals(item.List, List) ? ItemTree.ParentOf(List, item)?.Id : null;
 
     /// <summary>A parent id that points to no milestone in this list counts as unscheduled.</summary>
@@ -997,16 +1146,15 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private string TitleOf(int id) => _rows.Values.FirstOrDefault(r => r.Id == id) switch
     {
         TaskRowVm task => task.MilestoneMenuText,
-        NoteRowVm note => note.MenuText,
         _ => $"#{id}",
     };
 
     /// <summary>
     /// Applies a drop: items from another list are moved here first (with the owner's
-    /// confirmations), then the milestone is set on the tasks and the manual order updated. One
-    /// undo entry reverts all of it.
+    /// confirmations), then the milestone is set on the tasks / the folder on the notes and the
+    /// manual order updated. One undo entry reverts all of it.
     /// </summary>
-    private Task DropAsync(IReadOnlyList<Item> items, bool foreign, int? parent, Item? anchor, bool after, bool reorder, bool parentChange) => RunAsync("Move", async () =>
+    private Task DropAsync(IReadOnlyList<Item> items, bool foreign, int? parent, Item? anchor, bool after, bool reorder, bool parentChange, NoteFolder? folder = null, bool folderChange = false) => RunAsync("Move", async () =>
     {
         IOrganizerRepository repo = RequireRepository();
         ItemList? source = items.Count > 0 ? items[0].List : null;
@@ -1047,13 +1195,25 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             }
         }
 
+        var folderChanges = new List<(Item Item, NoteFolder? Previous)>();
+        if (folderChange)
+        {
+            foreach (Item item in working.Where(i => !ReferenceEquals(i.Folder, folder)))
+            {
+                folderChanges.Add((item, item.Folder));
+                item.Folder = folder;
+                await repo.SaveItemAsync(item);
+            }
+        }
+
         if (reorder)
         {
             await repo.ReorderAsync(List, MainViewModel.Arrange(MainViewModel.Ordered(List), working, anchor, after));
         }
 
         string description = foreign ? $"move of {what} to {List}"
-            : parentChanges.Count > 0 ? (IsTasks ? $"milestone change of {what}" : $"move of {what}")
+            : parentChanges.Count > 0 ? $"milestone change of {what}"
+            : folderChanges.Count > 0 ? $"move of {what}"
             : $"reorder of {what}";
         _owner.RecordUndo(description, async () =>
         {
@@ -1068,6 +1228,15 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
                 if (ReferenceEquals(item.List, List))
                 {
                     item.ParentId = previous;
+                    await repo.SaveItemAsync(item);
+                }
+            }
+
+            foreach ((Item item, NoteFolder? previous) in folderChanges)
+            {
+                if (ReferenceEquals(item.List, List) && (previous is null || List.AllFolders().Contains(previous)))
+                {
+                    item.Folder = previous;
                     await repo.SaveItemAsync(item);
                 }
             }

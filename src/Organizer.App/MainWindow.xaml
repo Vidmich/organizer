@@ -122,6 +122,16 @@
                                     <FontIcon Glyph="&#xE710;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
+                            <!--  Notes lists hold folders  -->
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="New folder"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(CanHoldFolders)}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8F4;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.RenameCommand}"
@@ -176,6 +186,98 @@
                 </TreeViewItem>
             </DataTemplate>
 
+            <!--  Folders of a notes list: sub-folders first, then notes (FolderNodeVm).  -->
+            <DataTemplate x:Key="FolderTemplate" x:DataType="vm:FolderNodeVm">
+                <TreeViewItem
+                    IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}"
+                    ItemsSource="{x:Bind Children}"
+                    Loaded="TreeItem_Loaded"
+                    ToolTipService.ToolTip="{x:Bind Tooltip, Mode=OneWay}">
+                    <TreeViewItem.ContextFlyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Enter"
+                                Text="Open">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8A7;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewItemCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Ctrl+N"
+                                Text="New note">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE710;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.NewFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="New folder">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8F4;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.RenameCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="F2"
+                                Text="Rename">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE8AC;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.DeleteCommand}"
+                                CommandParameter="{x:Bind}"
+                                KeyboardAcceleratorTextOverride="Del"
+                                Text="Delete">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.OpenFolderCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Open folder in Explorer">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE838;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </TreeViewItem.ContextFlyout>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon
+                            FontSize="14"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="{x:Bind Glyph, Mode=OneWay}" />
+                        <TextBlock
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Text="{x:Bind Name, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}" />
+                        <TextBox
+                            Grid.Column="1"
+                            KeyDown="RenameBox_KeyDown"
+                            Loaded="RenameBox_Loaded"
+                            LostFocus="RenameBox_LostFocus"
+                            Text="{x:Bind EditText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                            Unloaded="RenameBox_Unloaded"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsEditing), Mode=OneWay}" />
+                    </Grid>
+                </TreeViewItem>
+            </DataTemplate>
+
             <!--  Items; a milestone holds its tasks as children (ItemNodeVm.IsMilestone).  -->
             <DataTemplate x:Key="ItemTemplate" x:DataType="vm:ItemNodeVm">
                 <TreeViewItem
@@ -194,7 +296,7 @@
                                     <FontIcon Glyph="&#xE8A7;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
-                            <!--  Milestones and notes hold items: create one nested under this node  -->
+                            <!--  Milestones hold tasks: create one nested under this node  -->
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.NewChildItemCommand}"
                                 CommandParameter="{x:Bind}"
@@ -321,6 +423,7 @@
 
             <local:TreeNodeTemplateSelector
                 x:Key="NodeTemplateSelector"
+                FolderTemplate="{StaticResource FolderTemplate}"
                 ItemTemplate="{StaticResource ItemTemplate}"
                 ListTemplate="{StaticResource ListTemplate}"
                 NewItemTemplate="{StaticResource NewItemTemplate}"

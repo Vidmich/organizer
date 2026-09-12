@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
+using Organizer.App.Services;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 
@@ -281,14 +282,37 @@ public sealed partial class NoteRowVm : ItemRowVm
     [ObservableProperty]
     public partial bool HasPreview { get; set; }
 
-    /// <summary>Left margin: sub-notes sit under their parent note (28 px per level).</summary>
+    /// <summary>The note's folder inside the shown scope ("Recipes / Sweet"); set while the quick filter shows hits from sub-folders, empty otherwise.</summary>
     [ObservableProperty]
-    public partial Thickness Indent { get; set; } = new(0, 3, 0, 3);
+    public partial string LocationText { get; set; } = "";
 
-    /// <summary>Text for the "Move into" menus and drop captions.</summary>
+    [ObservableProperty]
+    public partial bool HasLocation { get; set; }
+
+    /// <summary>Text for menus and drop captions.</summary>
     public string MenuText => Model.Title.Length > 0 ? Model.Title : $"#{Model.Id}";
 
-    public void SetDepth(int depth) => Indent = new Thickness(28 * depth, 3, 0, 3);
+    /// <summary>Shows the note's folder relative to <paramref name="scope"/> (null = the list); nothing when the note sits directly in it.</summary>
+    public void ShowLocation(NoteFolder? scope)
+    {
+        NoteFolder? folder = Model.Folder;
+        if (folder is null || ReferenceEquals(folder, scope))
+        {
+            LocationText = "";
+        }
+        else
+        {
+            IEnumerable<NoteFolder> chain = folder.Ancestors().Reverse().Append(folder);
+            if (scope is not null)
+            {
+                chain = chain.SkipWhile(f => !ReferenceEquals(f, scope)).Skip(1);
+            }
+
+            LocationText = string.Join(" / ", chain.Select(f => f.Name));
+        }
+
+        HasLocation = LocationText.Length > 0;
+    }
 
     protected override void RefreshCore()
     {
@@ -371,4 +395,67 @@ public sealed partial class TaskGroupHeaderVm : ObservableObject
     public partial string CountText { get; set; } = "";
 
     public void SetCounts(int done, int total) => CountText = total == 0 ? "" : $"{done}/{total} done";
+}
+
+/// <summary>Row of a Notes list or folder page for a sub-folder: name, description preview and contents count. Opens the folder's page.</summary>
+public sealed partial class FolderRowVm : ObservableObject
+{
+    public FolderRowVm(ListPageViewModel owner, NoteFolder model)
+    {
+        Owner = owner;
+        Model = model;
+        Refresh();
+    }
+
+    public ListPageViewModel Owner { get; }
+
+    public NoteFolder Model { get; }
+
+    public string Glyph => TreeGlyphs.NoteFolder;
+
+    [ObservableProperty]
+    public partial string Name { get; set; } = "";
+
+    /// <summary>"3 notes · 1 folder" (direct contents).</summary>
+    [ObservableProperty]
+    public partial string CountText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string Preview { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasPreview { get; set; }
+
+    /// <summary>Everything below the folder, for the delete prompt: "3 notes and 1 folder".</summary>
+    public string ContentsText
+    {
+        get
+        {
+            int notes = Model.AllItems().Count();
+            int folders = Model.Descendants().Count();
+            string n = notes == 1 ? "1 note" : $"{notes} notes";
+            return folders == 0 ? n : $"{n} and {(folders == 1 ? "1 folder" : $"{folders} folders")}";
+        }
+    }
+
+    /// <summary>Tree path <c>Project/List/Recipes/Sweet</c>.</summary>
+    public string Path => $"{Model.List.Project.Name}/{Model.List.Name}/{Model.RelativePath}";
+
+    public string FolderPath => Model.Path;
+
+    public void Refresh()
+    {
+        Name = Model.Name;
+        int notes = Model.Items.Count();
+        int folders = Model.Folders.Count;
+        string n = notes == 1 ? "1 note" : $"{notes} notes";
+        CountText = folders == 0 ? n : $"{n} · {(folders == 1 ? "1 folder" : $"{folders} folders")}";
+        Preview = NoteRowVm.MakePreview(Model.Description);
+        HasPreview = Preview.Length > 0;
+        OnPropertyChanged(nameof(ContentsText));
+        OnPropertyChanged(nameof(Path));
+        OnPropertyChanged(nameof(FolderPath));
+    }
+
+    public override string ToString() => $"folder {Model.RelativePath}";
 }

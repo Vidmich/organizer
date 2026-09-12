@@ -32,6 +32,9 @@ public interface INavigationService
 
     void NavigateToList(ItemList list);
 
+    /// <summary>Shows a folder of a notes list: its sub-folders and notes (the list page scoped to the folder).</summary>
+    void NavigateToFolder(NoteFolder folder);
+
     void NavigateToItem(Item item);
 
     /// <summary>Opens the item editor for a not-yet-created item (see <see cref="ItemDraft"/>).</summary>

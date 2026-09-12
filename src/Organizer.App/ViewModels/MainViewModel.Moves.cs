@@ -95,10 +95,10 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>
-    /// Drop of items on a list or item node: moves them there (after confirmation) and, for a
-    /// drop on an item, places them before it. Records the undo.
+    /// Drop of items on a list, folder or item node: moves them there (after confirmation) and, for
+    /// a drop on an item, places them before it (and in its folder). Records the undo.
     /// </summary>
-    public Task DropItemsAsync(IReadOnlyList<Item> items, ItemList target, Item? before = null) => RunAsync("Move", async () =>
+    public Task DropItemsAsync(IReadOnlyList<Item> items, ItemList target, Item? before = null, NoteFolder? folder = null) => RunAsync("Move", async () =>
     {
         ArgumentNullException.ThrowIfNull(items);
         IOrganizerRepository repo = RequireRepository();
@@ -108,6 +108,7 @@ public sealed partial class MainViewModel
             return;
         }
 
+        folder ??= before?.Folder; // dropping before a note puts the items in that note's folder
         string what = Describe(items);
         if (ReferenceEquals(source, target))
         {
@@ -117,8 +118,13 @@ public sealed partial class MainViewModel
             }
 
             List<Item> previous = Ordered(target);
+            List<(Item Item, NoteFolder? Previous)> folderChanges = await SetFolderAsync(items, folder);
             await repo.ReorderAsync(target, Arrange(previous, items, before, after: false));
-            RecordUndo($"reorder of {what}", () => repo.ReorderAsync(target, previous));
+            RecordUndo(folderChanges.Count > 0 ? $"move of {what}" : $"reorder of {what}", async () =>
+            {
+                await RestoreFoldersAsync(folderChanges);
+                await repo.ReorderAsync(target, previous);
+            });
             return;
         }
 
@@ -129,13 +135,59 @@ public sealed partial class MainViewModel
             return;
         }
 
+        var arrived = moved.Select(m => m.Moved).ToList();
+        await SetFolderAsync(arrived, folder);
         if (before is not null && ReferenceEquals(before.List, target))
         {
-            await repo.ReorderAsync(target, Arrange(Ordered(target), moved.Select(m => m.Moved).ToList(), before, after: false));
+            await repo.ReorderAsync(target, Arrange(Ordered(target), arrived, before, after: false));
         }
 
         RecordUndo($"move of {what} to {target}", () => MoveBackAsync(moved, source, sourceBefore));
         // The tree follows the ItemMoved event: a selected item stays selected in its new list.
+    });
+
+    /// <summary>Puts <paramref name="items"/> into <paramref name="folder"/> (null = the top level of their list), saving the ones that move; returns what changed for the undo.</summary>
+    private async Task<List<(Item Item, NoteFolder? Previous)>> SetFolderAsync(IReadOnlyList<Item> items, NoteFolder? folder)
+    {
+        IOrganizerRepository repo = RequireRepository();
+        var changed = new List<(Item, NoteFolder?)>();
+        foreach (Item item in items.Where(i => i.List is not null && !ReferenceEquals(i.Folder, folder) && (folder is null || ReferenceEquals(folder.List, i.List))))
+        {
+            changed.Add((item, item.Folder));
+            item.Folder = folder;
+            await repo.SaveItemAsync(item);
+        }
+
+        return changed;
+    }
+
+    private async Task RestoreFoldersAsync(List<(Item Item, NoteFolder? Previous)> changes)
+    {
+        IOrganizerRepository repo = RequireRepository();
+        foreach ((Item item, NoteFolder? previous) in changes)
+        {
+            if (item.List is not null && (previous is null || item.List.AllFolders().Contains(previous)))
+            {
+                item.Folder = previous;
+                await repo.SaveItemAsync(item);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Moves notes into <paramref name="folder"/> (null = the top level of the list) within their
+    /// list; the tree and the list page follow the ItemChanged events. Records the undo.
+    /// </summary>
+    public Task AssignFolderAsync(IReadOnlyList<Item> items, NoteFolder? folder) => RunAsync("Move", async () =>
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        List<(Item Item, NoteFolder? Previous)> changed = await SetFolderAsync(items, folder);
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        RecordUndo($"move of {Describe(changed.Select(c => c.Item).ToList())}", () => RestoreFoldersAsync(changed));
     });
 
     /// <summary>Undo of a cross-list move: moves the (again new) instances back and restores the source order.</summary>
@@ -227,6 +279,11 @@ public sealed partial class MainViewModel
             };
         }
 
+        if (payload.Folder is { } dragged)
+        {
+            return PlanFolderDrop(dragged, target);
+        }
+
         IReadOnlyList<Item> items = payload.Items;
         ItemList? source = payload.SourceList;
         if (source is null)
@@ -235,17 +292,30 @@ public sealed partial class MainViewModel
         }
 
         string what = Describe(items);
-        bool nestable = items.All(i => i.CanBeNested); // tasks (not milestones) or notes
+        bool nestable = items.All(i => i.CanBeNested); // tasks (not milestones)
         switch (target)
         {
             case ListNodeVm l when !ReferenceEquals(l.Model, source):
                 return new DropPlan($"Move {what} to {l.Model}", () => DropItemsAsync(items, l.Model));
 
             case ListNodeVm when nestable && items.Any(i => ItemTree.ParentOf(source, i) is not null):
-                return new DropPlan(source.Type == ListType.Tasks ? $"Move {what} to Unscheduled" : $"Move {what} to the top level", () => AssignParentAsync(items, null));
+                return new DropPlan($"Move {what} to Unscheduled", () => AssignParentAsync(items, null));
+
+            case ListNodeVm when items.Any(i => i.Folder is not null):
+                return new DropPlan($"Move {what} to the top level", () => AssignFolderAsync(items, null));
 
             case NewItemNodeVm n when !ReferenceEquals(n.List.Model, source):
                 return new DropPlan($"Move {what} to {n.List.Model}", () => DropItemsAsync(items, n.List.Model));
+
+            case FolderNodeVm f:
+                if (ReferenceEquals(f.List.Model, source))
+                {
+                    return items.All(i => ReferenceEquals(i.Folder, f.Model))
+                        ? DropPlan.Refused($"Already in '{f.Name}'")
+                        : new DropPlan($"Move {what} into '{f.Name}'", () => AssignFolderAsync(items, f.Model));
+                }
+
+                return new DropPlan($"Move {what} to {f.List.Model}, into '{f.Name}'", () => DropItemsAsync(items, f.List.Model, folder: f.Model));
 
             case ItemNodeVm { CanHoldItems: true } c when nestable && ReferenceEquals(c.List.Model, source):
                 if (items.Any(i => ItemTree.IsOrIsUnder(source, c.Model, i)))
@@ -255,7 +325,7 @@ public sealed partial class MainViewModel
 
                 return items.All(i => ItemTree.ParentOf(source, i)?.Id == c.Model.Id)
                     ? DropPlan.Refused($"Already in '{c.Name}'")
-                    : new DropPlan(c.IsMilestone ? $"Move {what} to milestone '{c.Name}'" : $"Move {what} into '{c.Name}'", () => AssignParentAsync(items, c.Model));
+                    : new DropPlan($"Move {what} to milestone '{c.Name}'", () => AssignParentAsync(items, c.Model));
 
             case ItemNodeVm n when !payload.Contains(n.Model):
                 return ReferenceEquals(n.List.Model, source)
@@ -270,9 +340,51 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>A folder dragged in the tree goes into another folder or to the top level of its own list.</summary>
+    private DropPlan? PlanFolderDrop(NoteFolder folder, TreeNodeViewModel target)
+    {
+        switch (target)
+        {
+            case ListNodeVm l when ReferenceEquals(l.Model, folder.List):
+                return folder.Parent is null
+                    ? DropPlan.Refused("Already at the top level")
+                    : new DropPlan($"Move folder '{folder.Name}' to the top level", () => DropFolderAsync(folder, null));
+
+            case FolderNodeVm f when ReferenceEquals(f.List.Model, folder.List):
+                if (f.Model.IsOrIsUnder(folder))
+                {
+                    return DropPlan.Refused($"Cannot move folder '{folder.Name}' into itself");
+                }
+
+                return ReferenceEquals(folder.Parent, f.Model)
+                    ? DropPlan.Refused($"Already in '{f.Name}'")
+                    : new DropPlan($"Move folder '{folder.Name}' into '{f.Name}'", () => DropFolderAsync(folder, f.Model));
+
+            case ListNodeVm or FolderNodeVm or ItemNodeVm or NewItemNodeVm:
+                return DropPlan.Refused("Folders stay in their list; drop on a folder or on the list");
+
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>Drop of a folder on a folder or its list: moves it there. Records the undo.</summary>
+    public Task DropFolderAsync(NoteFolder folder, NoteFolder? target) => RunAsync("Move folder", async () =>
+    {
+        IOrganizerRepository repo = RequireRepository();
+        NoteFolder? previous = folder.Parent;
+        if (ReferenceEquals(previous, target))
+        {
+            return;
+        }
+
+        await repo.MoveFolderAsync(folder, target);
+        RecordUndo($"move of folder '{folder.Name}'", () => repo.MoveFolderAsync(folder, previous));
+    });
+
     /// <summary>
-    /// Nests <paramref name="items"/> under <paramref name="parent"/> (a milestone or a note; null =
-    /// top level) by rewriting their parent links; the tree follows the ItemChanged events.
+    /// Nests <paramref name="items"/> under <paramref name="parent"/> (a milestone; null =
+    /// unscheduled) by rewriting their parent links; the tree follows the ItemChanged events.
     /// </summary>
     public Task AssignParentAsync(IReadOnlyList<Item> items, Item? parent) => RunAsync("Move", async () =>
     {
@@ -292,7 +404,7 @@ public sealed partial class MainViewModel
         }
 
         string what = Describe(changed.Select(c => c.Item).ToList());
-        RecordUndo(parent is TaskItem || items[0] is TaskItem ? $"milestone change of {what}" : $"move of {what}", async () =>
+        RecordUndo($"milestone change of {what}", async () =>
         {
             foreach ((Item item, int? previous) in changed)
             {

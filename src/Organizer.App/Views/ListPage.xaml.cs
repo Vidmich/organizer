@@ -15,7 +15,8 @@ using Windows.System;
 namespace Organizer.App.Views;
 
 /// <summary>
-/// Shows the items of one list. Navigated to with the <see cref="ItemList"/> as parameter; the
+/// Shows the items of one list, or the folders and notes of one folder of a notes list. Navigated
+/// to with the <see cref="ItemList"/> or <see cref="NoteFolder"/> as parameter; the
 /// <see cref="ListPageViewModel"/> lives as long as the page is on screen.
 /// </summary>
 public sealed partial class ListPage : Page, IFindTarget
@@ -33,12 +34,12 @@ public sealed partial class ListPage : Page, IFindTarget
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        if (e.Parameter is not ItemList list)
+        if (e.Parameter is not (ItemList or NoteFolder))
         {
-            throw new ArgumentException("ListPage needs an ItemList as navigation parameter.", nameof(e));
+            throw new ArgumentException("ListPage needs an ItemList or a NoteFolder as navigation parameter.", nameof(e));
         }
 
-        _viewModel = ActivatorUtilities.CreateInstance<ListPageViewModel>(App.Current.Services, list);
+        _viewModel = ActivatorUtilities.CreateInstance<ListPageViewModel>(App.Current.Services, ListScope.Of(e.Parameter));
         _viewModel.SelectionClearRequested += OnSelectionClearRequested;
         Bindings.Update();
     }
@@ -63,7 +64,8 @@ public sealed partial class ListPage : Page, IFindTarget
         }
 
         // Group headers cannot be selected (their containers are disabled), but keep the model clean anyway.
-        foreach (object header in RowsView.SelectedItems.Where(i => i is not ItemRowVm).ToArray())
+        // Folder rows can be selected (Enter opens, Del deletes) but are not part of the item selection.
+        foreach (object header in RowsView.SelectedItems.Where(i => i is not (ItemRowVm or FolderRowVm)).ToArray())
         {
             RowsView.SelectedItems.Remove(header);
         }
@@ -82,7 +84,7 @@ public sealed partial class ListPage : Page, IFindTarget
         if (RowOf(e.OriginalSource, out bool onControl) is { } row && !onControl)
         {
             e.Handled = true;
-            ViewModel.OpenCommand.Execute(row);
+            Open(row);
         }
     }
 
@@ -90,25 +92,47 @@ public sealed partial class ListPage : Page, IFindTarget
     {
         // Tunnelling, because ListViewItem swallows Enter itself. Only when a row has focus: combo boxes
         // and check boxes inside rows handle their own keys.
-        if (FocusManager.GetFocusedElement(XamlRoot) is not ListViewItem { Content: ItemRowVm row })
+        if (FocusManager.GetFocusedElement(XamlRoot) is not ListViewItem { Content: ItemRowVm or FolderRowVm } container)
         {
             return;
         }
 
+        object row = container.Content;
         switch (e.Key)
         {
             case VirtualKey.Enter:
                 e.Handled = true;
-                ViewModel.OpenCommand.Execute(row);
+                Open(row);
                 break;
             case VirtualKey.Delete:
                 e.Handled = true;
-                ViewModel.DeleteCommand.Execute(row);
+                if (row is FolderRowVm folder)
+                {
+                    ViewModel.DeleteFolderCommand.Execute(folder);
+                }
+                else
+                {
+                    ViewModel.DeleteCommand.Execute(row);
+                }
+
                 break;
             case VirtualKey.Space when row is TaskRowVm task:
                 e.Handled = true;
                 task.Done = !task.Done;
                 break;
+        }
+    }
+
+    /// <summary>Enter / double-click: an item opens its page, a folder row its folder.</summary>
+    private void Open(object row)
+    {
+        if (row is FolderRowVm folder)
+        {
+            ViewModel.OpenFolderCommand.Execute(folder);
+        }
+        else
+        {
+            ViewModel.OpenCommand.Execute(row);
         }
     }
 
@@ -122,8 +146,8 @@ public sealed partial class ListPage : Page, IFindTarget
 
     private void OnSelectionClearRequested(object? sender, EventArgs e) => RowsView.SelectedItems.Clear();
 
-    /// <summary>Finds the row whose visual tree contains <paramref name="source"/>; reports whether an editable control (combo box, check box, button) was hit.</summary>
-    private static ItemRowVm? RowOf(object source, out bool onControl)
+    /// <summary>Finds the row (item or folder) whose visual tree contains <paramref name="source"/>; reports whether an editable control (combo box, check box, button) was hit.</summary>
+    private static object? RowOf(object source, out bool onControl)
     {
         onControl = false;
         DependencyObject? current = source as DependencyObject;
@@ -137,7 +161,7 @@ public sealed partial class ListPage : Page, IFindTarget
             current = VisualTreeHelper.GetParent(current);
         }
 
-        return (current as ListViewItem)?.Content as ItemRowVm;
+        return (current as ListViewItem)?.Content is ItemRowVm or FolderRowVm ? ((ListViewItem)current!).Content : null;
     }
 
     // ----- drag & drop --------------------------------------------------------------------------
@@ -231,7 +255,7 @@ public sealed partial class ListPage : Page, IFindTarget
         int index = RowsView.IndexFromContainer(hit);
         object row = hit.Content;
         double relative = (p.Y - hitRect.Top) / hitRect.Height;
-        if (row is TaskGroupHeaderVm || (row is TaskRowVm { IsMilestone: true } or NoteRowVm && relative is > 0.25 and < 0.75))
+        if (row is TaskGroupHeaderVm || (row is TaskRowVm { IsMilestone: true } or FolderRowVm && relative is > 0.25 and < 0.75))
         {
             bounds = hitRect;
             return new RowDrop(index, row);
@@ -278,6 +302,20 @@ public sealed partial class ListPage : Page, IFindTarget
         var menu = (MenuFlyout)sender;
         menu.Items.Clear();
         object? target = menu.Target is ListViewItem container ? container.Content : (menu.Target as FrameworkElement)?.DataContext;
+        if (target is FolderRowVm folderRow)
+        {
+            RowsView.SelectedItem = folderRow;
+            menu.Items.Add(MenuItem("Open", "", ViewModel.OpenFolderCommand, folderRow, "Enter"));
+            menu.Items.Add(MenuItem("New note inside", "", ViewModel.NewNoteInCommand, folderRow));
+            menu.Items.Add(MenuItem("New folder inside", "", ViewModel.NewFolderInCommand, folderRow));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("Rename", "", ViewModel.RenameFolderCommand, folderRow));
+            menu.Items.Add(MenuItem("Open folder in Explorer", "", ViewModel.ShowFolderInExplorerCommand, folderRow));
+            menu.Items.Add(new MenuFlyoutSeparator());
+            menu.Items.Add(MenuItem("Delete", "", ViewModel.DeleteFolderCommand, folderRow, "Del"));
+            return;
+        }
+
         if (target is not ItemRowVm row)
         {
             menu.Hide();
@@ -312,10 +350,9 @@ public sealed partial class ListPage : Page, IFindTarget
                 menu.Items.Add(Submenu($"Priority{suffix}", "", ListOptions.Priorities.Select(o => MenuItem(o.Text, null, ViewModel.SetPriorityCommand, o.Value.ToString()))));
                 break;
 
-            case NoteRowVm note:
-                // Notes nest like folders: a new note inside this one, or the selection back to the top level (drag onto a note to move it inside).
-                menu.Items.Add(MenuItem("New note inside", "", ViewModel.NewChildNoteCommand, note));
-                menu.Items.Add(MenuItem($"Move to top level{suffix}", "", ViewModel.MoveToTopLevelCommand, note));
+            case NoteRowVm note when ViewModel.IsFolder:
+                // Out of the shown folder, one level up (drag onto a folder row or tree node to move elsewhere).
+                menu.Items.Add(MenuItem($"{ViewModel.MoveUpText}{suffix}", "", ViewModel.MoveUpCommand, note));
                 break;
         }
 

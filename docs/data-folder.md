@@ -21,8 +21,11 @@ synced with any tool. The app watches the folder and picks up outside changes wh
     Notes/
       _list.md                type: notes
       0001-meeting-2026-09-11.md
-      0002-recipes.md         a note holding other notes (a folder)
-      0003-pancakes.md        parent: 2
+      Recipes/                a folder: a sub-directory of a notes list
+        _folder.md            optional: description, created
+        0002-soup.md          ids stay unique per list, whatever folder the note is in
+        Sweet/                folders nest to any depth
+          0003-pancakes.md
   My other project/
     ...
 ```
@@ -33,6 +36,10 @@ synced with any tool. The app watches the folder and picks up outside changes wh
   is inferred from the folder name (`Issues`, `Tasks`, `Notes`; anything else is notes).
 - An **item** is one Markdown file `NNNN-slug.md` in a list folder: the id (4+ digits) and a slug made from
   the title. The id in the front matter is authoritative; the file is renamed when the title changes.
+- A **folder** is a sub-directory of a notes list (any depth), like a file-system folder: it holds note
+  files and other folders. The directory name is the folder name; an optional `_folder.md` carries a
+  description (its body) and `created`. Note ids stay unique per list, so a note keeps its id and its
+  `organizer://` link when it moves between folders. Sub-directories of issue and task lists are ignored.
 - Folders whose name starts with `.` and files that are not `NNNN-….md` (or that start with `_`) are ignored,
   so attachments and images can live next to the items and be linked from their bodies with relative links
   (`![sketch](sketch.png)`).
@@ -48,7 +55,7 @@ priority: high          # issues and tasks: low, medium, high, critical
 labels: [ui, urgent]    # issues
 done: false             # tasks
 due: 2026-10-01         # tasks, optional
-parent: 1               # tasks and notes, optional: id of the milestone (tasks) or of the parent note (notes) in the same list
+parent: 1               # tasks, optional: id of the milestone in the same list
 milestone: true         # tasks, optional
 tags: []
 order: 3

@@ -22,6 +22,15 @@ public enum ChangeKind
     /// <summary><see cref="RepositoryChangedEventArgs.Item"/> is the new item, <see cref="RepositoryChangedEventArgs.PreviousItem"/> the detached original.</summary>
     ItemMoved,
     ItemsReordered,
+    /// <summary><see cref="RepositoryChangedEventArgs.Folder"/> was created in <see cref="RepositoryChangedEventArgs.List"/>.</summary>
+    FolderAdded,
+    FolderRenamed,
+    /// <summary><see cref="RepositoryChangedEventArgs.Folder"/> now sits under <see cref="RepositoryChangedEventArgs.Folder"/>'s parent; it came from <see cref="RepositoryChangedEventArgs.PreviousFolder"/> (null = the top level).</summary>
+    FolderMoved,
+    /// <summary><see cref="RepositoryChangedEventArgs.Folder"/> was deleted with everything in it.</summary>
+    FolderRemoved,
+    /// <summary>The description of <see cref="RepositoryChangedEventArgs.Folder"/> changed.</summary>
+    FolderChanged,
     /// <summary>
     /// A project or list subtree was reloaded from disk after an external change; consumers should
     /// rebuild that node. <see cref="RepositoryChangedEventArgs.List"/> is null when the whole
@@ -50,6 +59,12 @@ public sealed class RepositoryChangedEventArgs : EventArgs
 
     public Item? Item { get; }
 
+    /// <summary>For the folder kinds: the folder involved.</summary>
+    public NoteFolder? Folder { get; init; }
+
+    /// <summary>For <see cref="ChangeKind.FolderMoved"/>: the parent folder it came from (null = the top level of the list).</summary>
+    public NoteFolder? PreviousFolder { get; init; }
+
     /// <summary>
     /// For <see cref="ChangeKind.ItemMoved"/>: the original item (already detached). For an external
     /// <see cref="ChangeKind.ItemChanged"/>: the instance that was replaced (still attached, see
@@ -69,7 +84,7 @@ public sealed class RepositoryChangedEventArgs : EventArgs
     /// <summary>True when the change was detected on disk (file watcher) rather than made through this repository.</summary>
     public bool IsExternal { get; init; }
 
-    public override string ToString() => $"{Kind} {Project?.Name}/{List?.Name}/{Item}";
+    public override string ToString() => $"{Kind} {Project?.Name}/{List?.Name}/{(Folder is null ? Item?.ToString() : Folder.RelativePath)}";
 }
 
 /// <summary>
@@ -131,6 +146,23 @@ public interface IOrganizerRepository
     Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default);
 
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+
+    /// <summary>Default name for a new folder under <paramref name="parent"/>; see <see cref="IOrganizerStore.NextFolderName"/>.</summary>
+    string NextFolderName(ItemList list, NoteFolder? parent);
+
+    /// <summary>Creates a folder in a notes list. Raises <see cref="ChangeKind.FolderAdded"/>.</summary>
+    Task<NoteFolder> CreateFolderAsync(ItemList list, NoteFolder? parent, string name, CancellationToken ct = default);
+
+    Task RenameFolderAsync(NoteFolder folder, string newName, CancellationToken ct = default);
+
+    /// <summary>Moves a folder under another folder of the same list (null = the top level). Raises <see cref="ChangeKind.FolderMoved"/>.</summary>
+    Task MoveFolderAsync(NoteFolder folder, NoteFolder? target, CancellationToken ct = default);
+
+    /// <summary>Deletes a folder with its notes and sub-folders. Raises <see cref="ChangeKind.FolderRemoved"/>.</summary>
+    Task DeleteFolderAsync(NoteFolder folder, CancellationToken ct = default);
+
+    /// <summary>Writes a folder's description. Raises <see cref="ChangeKind.FolderChanged"/>.</summary>
+    Task SaveFolderAsync(NoteFolder folder, CancellationToken ct = default);
 
     /// <summary>
     /// Reconciles the in-memory model with disk for paths reported by the file watcher (see

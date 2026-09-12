@@ -7,6 +7,9 @@ public enum TreeNodeKind
 {
     Project,
     List,
+
+    /// <summary>A sub-folder of a notes list (<see cref="FolderNodeVm"/>).</summary>
+    Folder,
     Item,
 
     /// <summary>The "+ New note" placeholder shown under a list that has no items.</summary>
@@ -50,7 +53,7 @@ public abstract partial class TreeNodeViewModel : ObservableObject
 
     public abstract TreeNodeKind Kind { get; }
 
-    /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c> or <c>Project/List/12</c>.</summary>
+    /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c> or <c>Project/List/Recipes/Sweet</c> (a folder).</summary>
     public abstract string Path { get; }
 
     /// <summary>Folder shown by "Open folder in Explorer".</summary>
@@ -67,6 +70,8 @@ public abstract partial class TreeNodeViewModel : ObservableObject
     public bool IsList => Kind == TreeNodeKind.List;
 
     public bool IsItem => Kind == TreeNodeKind.Item;
+
+    public bool IsFolder => Kind == TreeNodeKind.Folder;
 
     /// <summary>Re-reads <see cref="Name"/>, <see cref="Glyph"/> and the derived properties from the model.</summary>
     public virtual void Refresh()

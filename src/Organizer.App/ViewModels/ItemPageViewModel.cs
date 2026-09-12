@@ -20,18 +20,17 @@ public enum EditorViewMode
     Preview,
 }
 
-/// <summary>Entry of the milestone / parent-note drop-down; <see cref="Item"/> is null for "None".</summary>
+/// <summary>Entry of the milestone drop-down; <see cref="Item"/> is null for "None".</summary>
 public sealed class ParentOption
 {
-    public ParentOption(Item? item, int depth = 0)
+    public ParentOption(Item? item)
     {
         Item = item;
-        Text = item is null ? "None" : new string(' ', depth * 4) + (item.Title.Length == 0 ? $"#{item.Id}" : item.Title);
+        Text = item is null ? "None" : item.Title.Length == 0 ? $"#{item.Id}" : item.Title;
     }
 
     public Item? Item { get; }
 
-    /// <summary>The title, indented by nesting depth for notes.</summary>
     public string Text { get; }
 
     public int? Id => Item?.Id;
@@ -222,13 +221,13 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowsParentPicker))]
     public partial bool IsMilestone { get; set; }
 
-    /// <summary>Tasks pick a milestone (milestones themselves cannot be nested); notes pick the note they sit in.</summary>
-    public bool ShowsParentPicker => (IsTask && !IsMilestone) || IsNote;
+    /// <summary>Tasks pick a milestone (milestones themselves cannot be nested). Notes show where they are in the breadcrumb instead.</summary>
+    public bool ShowsParentPicker => IsTask && !IsMilestone;
 
-    /// <summary>Caption of the parent picker: "Milestone" for tasks, "Inside" for notes.</summary>
-    public string ParentPickerLabel => IsNote ? "Inside" : "Milestone";
+    /// <summary>Caption of the parent picker.</summary>
+    public string ParentPickerLabel => "Milestone";
 
-    /// <summary>"None" plus the milestones of the list, or every note it could be nested in (not itself or its sub-notes).</summary>
+    /// <summary>"None" plus the milestones of the list.</summary>
     public ObservableCollection<ParentOption> ParentOptions { get; } = [];
 
     [ObservableProperty]
@@ -355,9 +354,6 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                     IsMilestone = task.IsMilestone;
                     RebuildParentOptions(task.ParentId);
                     break;
-                case Note note:
-                    RebuildParentOptions(note.ParentId);
-                    break;
             }
 
             RefreshInfo();
@@ -385,15 +381,16 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
 
         Glyph = TreeGlyphs.ForItem(Model);
+        string location = Model.Folder is { } folder ? $"{_projectName} / {_listName} / {folder.RelativePath.Replace("/", " / ")}" : $"{_projectName} / {_listName}";
         if (IsDraft)
         {
-            Breadcrumb = $"{_projectName} / {_listName} · new {Noun}";
+            Breadcrumb = $"{location} · new {Noun}";
             CreatedText = "Not saved yet";
             UpdatedText = "Saving creates the file";
         }
         else
         {
-            Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{Model.List.Project.Name} / {Model.List.Name} · #{Model.Id}";
+            Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{location} · #{Model.Id}";
             CreatedText = $"Created {ListOptions.Relative(Model.Created)} ({ListOptions.Exact(Model.Created)})";
             UpdatedText = $"Updated {ListOptions.Relative(Model.Updated)} ({ListOptions.Exact(Model.Updated)})";
         }
@@ -410,29 +407,12 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         ParentOptions.Add(new ParentOption(null));
         if (CurrentList is { } list)
         {
-            if (IsNote)
+            foreach (TaskItem milestone in list.Items.OfType<TaskItem>()
+                .Where(t => t.IsMilestone && t.Id != Model.Id)
+                .OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(t => t.Id))
             {
-                // Every note of the list in tree order, except this note and what is nested in it.
-                AddNotes(list.Items.Where(i => ItemTree.ParentOf(list, i) is null), 0);
-
-                void AddNotes(IEnumerable<Item> level, int depth)
-                {
-                    foreach (Item note in level.Where(n => IsDraft || !ItemTree.IsOrIsUnder(list, n, Model)).OrderBy(n => n.Order).ThenBy(n => n.Id))
-                    {
-                        ParentOptions.Add(new ParentOption(note, depth));
-                        AddNotes(ItemTree.ChildrenOf(list, note), depth + 1);
-                    }
-                }
-            }
-            else
-            {
-                foreach (TaskItem milestone in list.Items.OfType<TaskItem>()
-                    .Where(t => t.IsMilestone && t.Id != Model.Id)
-                    .OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
-                    .ThenBy(t => t.Id))
-                {
-                    ParentOptions.Add(new ParentOption(milestone));
-                }
+                ParentOptions.Add(new ParentOption(milestone));
             }
         }
 
@@ -538,7 +518,6 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             Issue issue => Status.Value != issue.Status || Priority.Value != issue.Priority || !Labels.SequenceEqual(issue.Labels, StringComparer.Ordinal),
             TaskItem task => Done != task.Done || ToDateOnly(Due) != task.Due || Priority.Value != task.Priority
                 || IsMilestone != task.IsMilestone || (IsMilestone ? task.ParentId is not null : Parent?.Id != task.ParentId),
-            Note note => Parent?.Id != note.ParentId,
             _ => false,
         };
     }
@@ -564,9 +543,6 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 task.Priority = Priority.Value;
                 task.IsMilestone = IsMilestone;
                 task.ParentId = IsMilestone ? null : Parent?.Id;
-                break;
-            case Note note:
-                note.ParentId = Parent?.Id;
                 break;
         }
     }
@@ -678,9 +654,9 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task Save()
     {
-        if (await SaveAsync() && Model.List is { } list)
+        if (await SaveAsync() && Model.List is not null)
         {
-            _owner.ShowList(list);
+            _owner.ShowLocation(Model); // the folder's page for a note in a folder, else the list's
         }
     }
 
@@ -914,7 +890,8 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, CurrentList?.Project):
             case ChangeKind.ListRenamed when ReferenceEquals(e.List, CurrentList):
             case ChangeKind.ListMoved when ReferenceEquals(e.List, CurrentList):
-                RefreshInfo();
+            case ChangeKind.FolderRenamed or ChangeKind.FolderMoved when Model.Folder is { } mine && e.Folder is { } renamed && mine.IsOrIsUnder(renamed):
+                RefreshInfo(); // the breadcrumb and file path changed
                 return;
 
             case ChangeKind.ListRemoved when IsDraft && ReferenceEquals(e.List, _draftList):
@@ -981,7 +958,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         {
             (Issue x, Issue y) => x.Status == y.Status && x.Priority == y.Priority && x.Labels.SequenceEqual(y.Labels, StringComparer.Ordinal),
             (TaskItem x, TaskItem y) => x.Done == y.Done && x.Due == y.Due && x.Priority == y.Priority && x.IsMilestone == y.IsMilestone && x.ParentId == y.ParentId,
-            (Note x, Note y) => x.ParentId == y.ParentId,
+            (Note, Note) => ReferenceEquals(a.Folder, b.Folder),
             _ => false,
         };
     }

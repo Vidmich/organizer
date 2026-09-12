@@ -38,6 +38,12 @@ public sealed class NavigationService : INavigationService
         Navigate(typeof(ListPage), list, list);
     }
 
+    public void NavigateToFolder(NoteFolder folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        Navigate(typeof(ListPage), folder, folder);
+    }
+
     public void NavigateToItem(Item item)
     {
         ArgumentNullException.ThrowIfNull(item);
@@ -86,6 +92,9 @@ public sealed class NavigationService : INavigationService
                     break;
                 case ItemList list:
                     NavigateToList(list);
+                    break;
+                case NoteFolder folder:
+                    NavigateToFolder(folder);
                     break;
                 case Item item:
                     NavigateToItem(item);

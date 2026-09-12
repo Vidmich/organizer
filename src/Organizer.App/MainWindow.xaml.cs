@@ -497,8 +497,9 @@ public sealed partial class MainWindow : Window
         DragPayload? payload = nodes switch
         {
             [ListNodeVm list] => DragPayload.BeginList(list.Model),
+            [FolderNodeVm folder] => DragPayload.BeginFolder(folder.Model),
             _ when nodes.Count > 0 && nodes.All(n => n is ItemNodeVm) => DragPayload.BeginItems(nodes.Cast<ItemNodeVm>().Select(n => n.Model)),
-            _ => null, // projects are not draggable
+            _ => null, // projects are not draggable; folders only one at a time
         };
 
         if (payload is null)

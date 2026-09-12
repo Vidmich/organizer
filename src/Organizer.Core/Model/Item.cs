@@ -25,16 +25,23 @@ public abstract class Item
     public int Order { get; set; }
 
     /// <summary>
-    /// Id of the item this one is nested under, within the same list: the milestone of a task, the
-    /// parent (folder) note of a note. Issues do not nest. A parent that does not exist, cannot hold
-    /// items or would close a cycle counts as "no parent" (see <see cref="ItemTree.ParentOf"/>).
+    /// Id of the item this one is nested under, within the same list: the milestone of a task.
+    /// Issues and notes do not nest (notes sit in folders, see <see cref="Folder"/>). A parent that
+    /// does not exist, cannot hold items or would close a cycle counts as "no parent" (see
+    /// <see cref="ItemTree.ParentOf"/>).
     /// </summary>
     public int? ParentId { get; set; }
 
-    /// <summary>True when other items of the list can be nested under this one (a milestone, any note).</summary>
+    /// <summary>
+    /// The sub-folder of the list the file sits in, or null at the top level of the list. Only
+    /// notes lists have folders (<see cref="NoteFolder"/>); the store moves the file when it changes.
+    /// </summary>
+    public NoteFolder? Folder { get; set; }
+
+    /// <summary>True when other items of the list can be nested under this one (a milestone).</summary>
     public virtual bool CanHoldItems => false;
 
-    /// <summary>True when this item can be nested under another one (a task that is not a milestone, any note).</summary>
+    /// <summary>True when this item can be nested under another one (a task that is not a milestone).</summary>
     public virtual bool CanBeNested => false;
 
     /// <summary>
@@ -106,12 +113,8 @@ public sealed class TaskItem : Item
     public override ListType ListType => ListType.Tasks;
 }
 
-/// <summary>Free-form note. Notes form a tree: any note can hold other notes (<see cref="Item.ParentId"/>), which makes it a folder.</summary>
+/// <summary>Free-form note: a leaf. Notes are arranged in folders (<see cref="Item.Folder"/>), not under each other.</summary>
 public sealed class Note : Item
 {
-    public override bool CanHoldItems => true;
-
-    public override bool CanBeNested => true;
-
     public override ListType ListType => ListType.Notes;
 }

@@ -269,7 +269,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Opens every project, list, milestone and folder-note node except the ones in <paramref name="collapsed"/>.</summary>
+    /// <summary>Opens every project, list, milestone and folder node except the ones in <paramref name="collapsed"/>.</summary>
     private void ApplyExpansion(HashSet<string> collapsed)
     {
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
@@ -278,7 +278,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (ListNodeVm list in project.Children.OfType<ListNodeVm>())
             {
                 Expand(list);
-                foreach (ItemNodeVm container in list.Containers.ToList())
+                foreach (TreeNodeViewModel container in list.Containers.ToList())
                 {
                     Expand(container);
                 }
@@ -512,8 +512,48 @@ public sealed partial class MainViewModel : ObservableObject
         return node;
     }
 
+    /// <summary>Adds or updates the node of a folder (and, recursively, of the folders below it); moves it when its parent changed.</summary>
+    private FolderNodeVm? EnsureFolderNode(ItemList list, NoteFolder folder)
+    {
+        ListNodeVm? listNode = EnsureListNode(list);
+        if (listNode is null)
+        {
+            return null;
+        }
+
+        FolderNodeVm? node = listNode.FindFolder(folder);
+        TreeNodeViewModel parent = listNode.ParentFor(folder);
+        if (node is null)
+        {
+            node = new FolderNodeVm(this, listNode, parent, folder);
+            InsertSorted(parent.Children, node, TreeOrder.Items);
+            ShowNewChild(parent);
+        }
+        else
+        {
+            node.Refresh();
+            if (ReferenceEquals(node.Parent, parent))
+            {
+                Resort(parent.Children, node, TreeOrder.Items);
+            }
+            else
+            {
+                Reparent(node, parent);
+            }
+        }
+
+        foreach (NoteFolder child in folder.Folders)
+        {
+            EnsureFolderNode(list, child);
+        }
+
+        RefreshSubtree(node); // paths of the notes and folders below changed with a rename / move
+        listNode.Refresh();
+        return node;
+    }
+
     /// <summary>
-    /// Moves <paramref name="node"/> under <paramref name="parent"/> (a milestone, a note or the
+    /// Moves <paramref name="node"/> under <paramref name="parent"/> (a milestone, a folder or the
     /// list) as remove + insert, keeping a selection on it or below it without navigating (as in
     /// <see cref="MoveSibling"/>).
     /// </summary>
@@ -539,12 +579,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>A milestone or note that just received an item is opened so the item is visible; lists are left as they are.</summary>
+    /// <summary>A milestone or folder that just received a node is opened so the node is visible; lists are left as they are.</summary>
     private static void ShowNewChild(TreeNodeViewModel parent)
     {
-        if (parent is ItemNodeVm { IsExpanded: false } container)
+        if (parent is (ItemNodeVm or FolderNodeVm) and { IsExpanded: false })
         {
-            _ = SettleExpansionAsync(container, expanded: true);
+            _ = SettleExpansionAsync(parent, expanded: true);
         }
     }
 
@@ -552,7 +592,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void SortItems(ListNodeVm list)
     {
         SortAll(list.Children, TreeOrder.Items);
-        foreach (ItemNodeVm container in list.Containers.ToList())
+        foreach (TreeNodeViewModel container in list.Containers.ToList())
         {
             SortAll(container.Children, TreeOrder.Items);
         }
@@ -572,8 +612,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (node is ItemNodeVm { Children.Count: > 0 } container)
         {
-            // Deleting a milestone / folder note leaves its items in the list, at the top level
-            // (their parent link now points nowhere, see ItemTree.ParentOf).
+            // Deleting a milestone leaves its tasks in the list, unscheduled (their parent link now
+            // points nowhere, see ItemTree.ParentOf). A deleted folder takes its contents with it.
             foreach (TreeNodeViewModel child in container.Children.ToList())
             {
                 Reparent(child, container.List);
@@ -611,7 +651,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private ListNodeVm? FindListNode(ItemList list) => FindProjectNode(list.Project)?.FindList(list);
 
-    /// <summary>Resolves a tree path (<c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c>).</summary>
+    /// <summary>Resolves a tree path (<c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c>, <c>Project/List/Recipes/Sweet</c> for a folder).</summary>
     public TreeNodeViewModel? FindNode(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -634,7 +674,7 @@ public sealed partial class MainViewModel : ObservableObject
             return list;
         }
 
-        return int.TryParse(parts[2], out int id) ? list.FindItem(id) : null;
+        return int.TryParse(parts[2], out int id) ? list.FindItem(id) : list.FindFolder(parts[2]);
     }
 
     private static void InsertSorted(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order) =>
@@ -839,6 +879,26 @@ public sealed partial class MainViewModel : ObservableObject
 
                 break;
 
+            case ChangeKind.FolderAdded:
+            case ChangeKind.FolderRenamed:
+            case ChangeKind.FolderMoved:
+            case ChangeKind.FolderChanged:
+                EnsureFolderNode(e.List!, e.Folder!);
+                if (e.Kind is ChangeKind.FolderRenamed or ChangeKind.FolderMoved)
+                {
+                    SchedulePersistTreeState(); // the paths below the folder changed
+                    if (_navigation.IsCurrent(e.Folder))
+                    {
+                        _navigation.Refresh();
+                    }
+                }
+
+                break;
+
+            case ChangeKind.FolderRemoved:
+                RemoveNode(FindListNode(e.List!)?.FindFolder(e.Folder!));
+                break;
+
             case ChangeKind.StructureChanged:
                 if (e.List is null)
                 {
@@ -1007,6 +1067,7 @@ public sealed partial class MainViewModel : ObservableObject
     private static object? TargetOf(TreeNodeViewModel? node) => node switch
     {
         ListNodeVm list => list.Model,
+        FolderNodeVm folder => folder.Model,
         ItemNodeVm item => item.Model,
         NewItemNodeVm placeholder => placeholder.List.Model, // selecting "+ New note" shows its list
         _ => null,
@@ -1140,6 +1201,9 @@ public sealed partial class MainViewModel : ObservableObject
             case ItemNodeVm item:
                 _navigation.NavigateToItem(item.Model);
                 return; // the item page consumes a pending focus request
+            case FolderNodeVm folder:
+                _navigation.NavigateToFolder(folder.Model);
+                break;
             default:
                 _navigation.NavigateHome();
                 break;
@@ -1201,17 +1265,25 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         Item template = Item.CreateFor(list.Model.Type);
-        if (template.CanBeNested && node is ItemNodeVm selected)
+        switch (node)
         {
-            // Like the list page: a new task starts in the selected milestone, or the selected
-            // item's milestone / parent note (a sibling of it).
-            template.ParentId = selected.IsMilestone ? selected.Model.Id : (selected.Parent as ItemNodeVm)?.Model.Id;
+            case ItemNodeVm selected when template.CanBeNested:
+                // Like the list page: a new task starts in the selected milestone, or the selected
+                // task's milestone (a sibling of it).
+                template.ParentId = selected.IsMilestone ? selected.Model.Id : (selected.Parent as ItemNodeVm)?.Model.Id;
+                break;
+            case ItemNodeVm selected:
+                template.Folder = selected.Model.Folder; // a new note lands next to the selected one
+                break;
+            case FolderNodeVm folder:
+                template.Folder = folder.Model;
+                break;
         }
 
         await StartDraftAsync(list.Model, template);
     });
 
-    /// <summary>Creates an item nested under <paramref name="node"/> (a milestone or a note): the context menu's "New note inside".</summary>
+    /// <summary>Creates an item nested under <paramref name="node"/> (a milestone): the context menu's "New task inside".</summary>
     [RelayCommand]
     private Task NewChildItem(ItemNodeVm? node) => RunAsync("Create item", async () =>
     {
@@ -1224,6 +1296,55 @@ public sealed partial class MainViewModel : ObservableObject
         template.ParentId = node.Model.Id;
         await StartDraftAsync(node.List.Model, template);
     });
+
+    /// <summary>
+    /// "New folder" on a notes list or a folder node (or the selection): asks for a name and creates
+    /// the folder inside <paramref name="node"/>'s folder / list, then selects it.
+    /// </summary>
+    [RelayCommand]
+    private Task NewFolder(TreeNodeViewModel? node) => RunAsync("Create folder", async () =>
+    {
+        node ??= SelectedNode;
+        (ItemList? list, NoteFolder? parent) = FolderTargetOf(node);
+        if (list is null || list.Type != ListType.Notes)
+        {
+            ShowMessage(InfoBarSeverity.Informational, "Select a notes list first", "Folders are created in the selected notes list or folder.");
+            return;
+        }
+
+        NoteFolder? folder = await CreateFolderAsync(list, parent);
+        if (folder is not null && FindListNode(list)?.FindFolder(folder) is { } created)
+        {
+            SelectNode(created);
+        }
+    });
+
+    /// <summary>Prompts for a name and creates a folder under <paramref name="parent"/> (null = the top level of <paramref name="list"/>); null when cancelled. Used by the tree and the list page.</summary>
+    public async Task<NoteFolder?> CreateFolderAsync(ItemList list, NoteFolder? parent)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        IOrganizerRepository repo = RequireRepository();
+        IList<NoteFolder> siblings = parent?.Folders ?? list.Folders;
+        string where = parent is null ? $"list '{list.Name}'" : $"folder '{parent.Name}'";
+        string? name = await _dialogs.PromptAsync("New folder", "Name", repo.NextFolderName(list, parent), primaryText: "Create", validate: text =>
+            ValidateName(text, folder => siblings.Any(f => f.Name.Equals(folder, StringComparison.OrdinalIgnoreCase)) ? $"A folder named '{folder}' already exists in {where}." : null));
+        if (name is null)
+        {
+            return null;
+        }
+
+        NoteFolder folder = await repo.CreateFolderAsync(list, parent, name);
+        EnsureFolderNode(list, folder);
+        return folder;
+    }
+
+    /// <summary>The list and folder a new folder (or note) goes into when created from <paramref name="node"/>.</summary>
+    private static (ItemList? List, NoteFolder? Parent) FolderTargetOf(TreeNodeViewModel? node) => node switch
+    {
+        FolderNodeVm folder => (folder.List.Model, folder.Model),
+        ItemNodeVm item => (item.List.Model, item.Model.Folder),
+        _ => (ListOf(node)?.Model, null),
+    };
 
     /// <summary>
     /// Opens the editor for a new item of <paramref name="template"/>'s kind in <paramref name="list"/>
@@ -1294,6 +1415,9 @@ public sealed partial class MainViewModel : ObservableObject
             case ListNodeVm list:
                 await repo.RenameListAsync(list.Model, newName);
                 break;
+            case FolderNodeVm folder:
+                await repo.RenameFolderAsync(folder.Model, newName);
+                break;
             case ItemNodeVm item:
                 item.Model.Title = newName;
                 await repo.SaveItemAsync(item.Model);
@@ -1316,8 +1440,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             ProjectNodeVm p => ($"Delete project '{p.Name}'?", $"The project and its {Plural(p.Children.Count, "list")} will be moved to the Recycle Bin."),
             ListNodeVm l => ($"Delete list '{l.Name}'?", $"The list and its {Plural(l.ItemCount, "item")} will be moved to the Recycle Bin."),
+            FolderNodeVm f => ($"Delete folder '{f.Name}'?", $"The folder with its {f.ContentsText} will be moved to the Recycle Bin."),
             ItemNodeVm { IsMilestone: true, Children.Count: > 0 } m => ($"Delete milestone '{m.Name}'?", $"The file will be moved to the Recycle Bin; its {Plural(m.Children.Count, "task")} become unscheduled."),
-            ItemNodeVm { Model: Note, Children.Count: > 0 } f => ($"Delete note '{f.Name}'?", $"The file will be moved to the Recycle Bin; the {Plural(f.Children.Count, "note")} inside it move to the top level of the list."),
             _ => ($"Delete '{node.Name}'?", "The file will be moved to the Recycle Bin."),
         };
 
@@ -1333,6 +1457,9 @@ public sealed partial class MainViewModel : ObservableObject
                 break;
             case ListNodeVm list:
                 await repo.DeleteListAsync(list.Model);
+                break;
+            case FolderNodeVm folder:
+                await repo.DeleteFolderAsync(folder.Model);
                 break;
             case ItemNodeVm item:
                 await repo.DeleteItemAsync(item.Model);
@@ -1357,6 +1484,34 @@ public sealed partial class MainViewModel : ObservableObject
         else
         {
             _navigation.NavigateToList(list); // no node, or its node is already selected (a draft's list)
+        }
+    }
+
+    /// <summary>Shows the page of a folder (its notes and sub-folders), selecting its tree node; used by the list page's folder rows.</summary>
+    public void ShowFolder(NoteFolder folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (FindListNode(folder.List)?.FindFolder(folder) is { } node && !ReferenceEquals(SelectedNode, node))
+        {
+            SelectNode(node);
+        }
+        else
+        {
+            _navigation.NavigateToFolder(folder);
+        }
+    }
+
+    /// <summary>Shows where <paramref name="item"/> lives: its folder's page, or its list's.</summary>
+    public void ShowLocation(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (item.Folder is { } folder)
+        {
+            ShowFolder(folder);
+        }
+        else if (item.List is { } list)
+        {
+            ShowList(list);
         }
     }
 
@@ -1524,6 +1679,7 @@ public sealed partial class MainViewModel : ObservableObject
     private static ListNodeVm? ListOf(TreeNodeViewModel? node) => node switch
     {
         ListNodeVm list => list,
+        FolderNodeVm folder => folder.List,
         ItemNodeVm item => item.List,
         NewItemNodeVm placeholder => placeholder.List,
         ProjectNodeVm project => project.Children.OfType<ListNodeVm>().FirstOrDefault(),
@@ -1613,7 +1769,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// The project, list, milestone and folder-note nodes that are collapsed; everything else is
+    /// The project, list, milestone and folder nodes that are collapsed; everything else is
     /// open (the default). A container without children has nothing to collapse and is not recorded.
     /// </summary>
     private HashSet<string> CurrentCollapsedPaths()
@@ -1633,7 +1789,7 @@ public sealed partial class MainViewModel : ObservableObject
                     collapsed.Add(list.Path);
                 }
 
-                foreach (ItemNodeVm container in list.Containers)
+                foreach (TreeNodeViewModel container in list.Containers)
                 {
                     if (!container.IsExpanded && container.Children.Count > 0)
                     {

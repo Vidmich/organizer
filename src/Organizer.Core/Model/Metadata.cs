@@ -17,6 +17,17 @@ public sealed class ListMetadata
     public IDictionary<string, object?> ExtraFields { get; } = new OrderedDictionary<string, object?>(StringComparer.Ordinal);
 }
 
+/// <summary>Contents of a note folder's <c>_folder.md</c>.</summary>
+public sealed class FolderMetadata
+{
+    public DateTimeOffset Created { get; set; }
+
+    /// <summary>Optional description (the Markdown body of <c>_folder.md</c>).</summary>
+    public string Description { get; set; } = "";
+
+    public IDictionary<string, object?> ExtraFields { get; } = new OrderedDictionary<string, object?>(StringComparer.Ordinal);
+}
+
 /// <summary>Contents of a project's <c>_project.md</c>.</summary>
 public sealed class ProjectMetadata
 {

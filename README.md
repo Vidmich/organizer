@@ -59,7 +59,8 @@ kind — projects (`list_projects`, `get_project`, `create_/rename_/delete_proje
 each kind (`list_/create_/rename_/delete_issue_list`, `…_task_list`, `…_note_list`), issues
 (`list_issues`, `search_issues`, `get_/create_/update_/delete_issue`, `set_issue_status`),
 milestones and tasks (`list_/get_/create_/update_/delete_milestone`, `…_task`; tasks may belong
-to a milestone), notes (`list_/get_/create_/update_/delete_note`; notes nest like folders) — plus
+to a milestone), notes and their folders (`list_/get_/create_/update_/delete_note`,
+`list_/create_/update_/delete_note_folder`; a note list is like a file-system folder) — plus
 `search` across everything, `move_item`, and a `GET /health` endpoint. Settings ▸ MCP server ▸
 Tools switches individual tools (or every read / create / update / delete tool) off; a switched-off
 tool is not listed and a call to it is refused, effective immediately. Client configuration (Claude Desktop, Claude Code, Cursor and other
@@ -92,7 +93,7 @@ One folder, plain files, the tree mirrors the app (full description in
       _list.md               type: issues, nextId: 13
       0001-login-fails.md    YAML front matter (id, title, status, priority, labels, …) + Markdown body
     Tasks/                   type: tasks (done, due, parent → milestone)
-    Notes/                   type: notes (parent → parent note: notes nest like folders)
+    Notes/                   type: notes; sub-directories are folders (any depth, optional _folder.md)
   My other project/
     ...
 ```

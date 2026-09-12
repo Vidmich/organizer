@@ -56,6 +56,11 @@ public sealed class ItemMapper
         FrontMatterKeys.IsDefault, FrontMatterKeys.Created,
     };
 
+    private static readonly HashSet<string> FolderKeys = new(StringComparer.Ordinal)
+    {
+        FrontMatterKeys.Created,
+    };
+
     private readonly ILogger _logger;
 
     public ItemMapper(ILogger<ItemMapper>? logger = null)
@@ -134,10 +139,6 @@ public sealed class ItemMapper
                 task.ParentId = GetInt(doc, FrontMatterKeys.Parent, where);
                 task.IsMilestone = GetBool(doc, FrontMatterKeys.Milestone, where) ?? false;
                 break;
-
-            case Note note:
-                note.ParentId = GetInt(doc, FrontMatterKeys.Parent, where);
-                break;
         }
 
         foreach (var kv in doc.FrontMatter)
@@ -191,14 +192,6 @@ public sealed class ItemMapper
                 if (task.IsMilestone)
                 {
                     fm[FrontMatterKeys.Milestone] = true;
-                }
-
-                break;
-
-            case Note note:
-                if (note.ParentId is { } folder)
-                {
-                    fm[FrontMatterKeys.Parent] = folder;
                 }
 
                 break;
@@ -303,6 +296,47 @@ public sealed class ItemMapper
         }
 
         return ListType.Notes;
+    }
+
+    // ---------------------------------------------------------------- _folder.md
+
+    public FolderMetadata ToFolderMetadata(MarkdownDocument doc, string? folderName = null)
+    {
+        ArgumentNullException.ThrowIfNull(doc);
+
+        string where = folderName ?? "<memory>";
+        var meta = new FolderMetadata
+        {
+            Description = doc.Body,
+            Created = GetDateTime(doc, FrontMatterKeys.Created, where) ?? default,
+        };
+
+        foreach (var kv in doc.FrontMatter)
+        {
+            if (!FolderKeys.Contains(kv.Key))
+            {
+                meta.ExtraFields[kv.Key] = kv.Value;
+            }
+        }
+
+        return meta;
+    }
+
+    public MarkdownDocument ToDocument(FolderMetadata meta)
+    {
+        ArgumentNullException.ThrowIfNull(meta);
+
+        var doc = new MarkdownDocument { Body = meta.Description, HasFrontMatter = true };
+        doc.FrontMatter[FrontMatterKeys.Created] = meta.Created;
+        foreach (var kv in meta.ExtraFields)
+        {
+            if (!FolderKeys.Contains(kv.Key))
+            {
+                doc.FrontMatter[kv.Key] = kv.Value;
+            }
+        }
+
+        return doc;
     }
 
     // ---------------------------------------------------------------- _project.md

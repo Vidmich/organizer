@@ -36,10 +36,34 @@ public sealed record ListInfo(string Project, string Name, string Type, int Item
         });
 }
 
+/// <summary>A folder of a note list as returned by the folder tools.</summary>
+public sealed record FolderInfo(
+    string Project,
+    string List,
+    string Path,
+    string Name,
+    string? Parent,
+    int NoteCount,
+    int FolderCount,
+    string Description,
+    DateTimeOffset Created)
+{
+    public static FolderInfo From(NoteFolder folder) => new(
+        folder.List.Project.Name,
+        folder.List.Name,
+        folder.RelativePath,
+        folder.Name,
+        folder.Parent?.RelativePath,
+        folder.Items.Count(),
+        folder.Folders.Count,
+        folder.Description,
+        folder.Created);
+}
+
 /// <summary>
 /// An item as returned by the tools. Type-specific fields are present only for the matching kind
 /// (issues: status, priority, labels; tasks and milestones: done, due, priority, parent /
-/// isMilestone, and for milestones taskCount / doneTaskCount; notes: parent, depth);
+/// isMilestone, and for milestones taskCount / doneTaskCount; notes: folder);
 /// <see cref="Body"/> and <see cref="FilePath"/> only when requested.
 /// </summary>
 public sealed record ItemInfo
@@ -66,7 +90,7 @@ public sealed record ItemInfo
     /// <summary><c>yyyy-MM-dd</c>.</summary>
     public string? Due { get; init; }
 
-    /// <summary>Tasks: the milestone; notes: the parent note (folder). Absent at the top level.</summary>
+    /// <summary>Tasks: the milestone. Absent when unscheduled.</summary>
     public int? Parent { get; init; }
 
     public bool? IsMilestone { get; init; }
@@ -77,8 +101,8 @@ public sealed record ItemInfo
     /// <summary>Milestones: number of those tasks that are done.</summary>
     public int? DoneTaskCount { get; init; }
 
-    /// <summary>Notes: nesting depth (0 at the top level of the list).</summary>
-    public int? Depth { get; init; }
+    /// <summary>Notes: the path of the folder the note sits in (<c>Recipes/Sweet</c>). Absent at the top level of the list.</summary>
+    public string? Folder { get; init; }
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
@@ -133,8 +157,7 @@ public sealed record ItemInfo
             },
             Note note => info with
             {
-                Parent = ItemTree.ParentOf(list, note)?.Id,
-                Depth = ItemTree.DepthOf(list, note),
+                Folder = note.Folder?.RelativePath,
             },
             _ => info,
         };

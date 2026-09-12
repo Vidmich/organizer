@@ -259,7 +259,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
         "Organizer keeps projects, each with lists of type issues, tasks or notes, each list holding numbered items. " +
         "Address projects and lists by name and items by their id within a list (the default project is 'No project'). " +
         "Call list_projects first to see what exists. Each kind has its own tools: list_/search_/get_/create_/update_/delete_issue (+ set_issue_status), " +
-        "list_/get_/create_/update_/delete_milestone and _task (tasks may belong to a milestone), list_/get_/create_/update_/delete_note (notes nest: a note holding notes is a folder), " +
+        "list_/get_/create_/update_/delete_milestone and _task (tasks may belong to a milestone), list_/get_/create_/update_/delete_note (a note list is like a file-system folder: notes are its files and list_/create_/update_/delete_note_folder manage its sub-folders, addressed by path such as 'Recipes/Sweet'), " +
         "and list_/create_/rename_/delete_issue_list, _task_list, _note_list for the lists themselves. " +
         "search looks across everything; move_item moves any item to another list. Item bodies are Markdown.";
 

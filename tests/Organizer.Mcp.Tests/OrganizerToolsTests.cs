@@ -39,6 +39,7 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         "list_issues", "search_issues", "get_issue", "create_issue", "update_issue", "set_issue_status", "delete_issue",
         "list_milestones", "get_milestone", "create_milestone", "update_milestone", "delete_milestone",
         "list_tasks", "get_task", "create_task", "update_task", "delete_task",
+        "list_note_folders", "create_note_folder", "update_note_folder", "delete_note_folder",
         "list_notes", "get_note", "create_note", "update_note", "delete_note",
         "move_item", "search",
     ];
@@ -377,33 +378,58 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     // ---------------------------------------------------------------- notes
 
     [Fact]
-    public async Task Notes_nest_under_notes()
+    public async Task Notes_live_in_folders_like_files()
     {
-        string project = await NewProject("nest");
-        await Call("create_note", new { project, list = "Notes", title = "Recipes" });
-        JsonElement child = await Call("create_note", new { project, list = "Notes", title = "Pancakes", parent = 1 });
-        child.GetProperty("kind").GetString().Should().Be("note");
-        child.GetProperty("parent").GetInt32().Should().Be(1);
-        child.GetProperty("depth").GetInt32().Should().Be(1);
-        child.TryGetProperty("isMilestone", out _).Should().BeFalse();
-        JsonElement grandChild = await Call("create_note", new { project, list = "Notes", title = "Vegan", parent = 2 });
-        grandChild.GetProperty("depth").GetInt32().Should().Be(2);
+        string project = await NewProject("folders");
+        JsonElement recipes = await Call("create_note_folder", new { project, list = "Notes", path = "Recipes", description = "Things to cook" });
+        recipes.GetProperty("path").GetString().Should().Be("Recipes");
+        recipes.GetProperty("name").GetString().Should().Be("Recipes");
+        recipes.TryGetProperty("parent", out _).Should().BeFalse();
+        recipes.GetProperty("description").GetString().Should().Be("Things to cook");
+        JsonElement sweet = await Call("create_note_folder", new { project, list = "Notes", path = "Recipes/Sweet" });
+        sweet.GetProperty("parent").GetString().Should().Be("Recipes");
+        string projectPath = (await Call("get_project", new { project })).GetProperty("path").GetString()!;
+        Directory.Exists(Path.Combine(projectPath, "Notes", "Recipes", "Sweet")).Should().BeTrue();
+
+        JsonElement pancakes = await Call("create_note", new { project, list = "Notes", title = "Pancakes", folder = "Recipes/Sweet" });
+        pancakes.GetProperty("kind").GetString().Should().Be("note");
+        pancakes.GetProperty("folder").GetString().Should().Be("Recipes/Sweet");
+        pancakes.GetProperty("filePath").GetString().Should().EndWith(Path.Combine("Recipes", "Sweet", "0001-pancakes.md"));
+        pancakes.TryGetProperty("parent", out _).Should().BeFalse();
+        await Call("create_note", new { project, list = "Notes", title = "Soup", folder = "Recipes" });
         await Call("create_note", new { project, list = "Notes", title = "Loose", tags = new[] { "misc" } });
+        await Call("create_note", new { project, list = "Notes", title = "Top", folder = "/" });
 
-        JsonElement tree = await Call("list_notes", new { project, list = "Notes" });
-        Titles(tree).Should().Equal("Recipes", "Pancakes", "Vegan", "Loose");
-        tree.GetProperty("items").EnumerateArray().Select(n => n.GetProperty("depth").GetInt32()).Should().Equal(0, 1, 2, 0);
-        Titles(await Call("list_notes", new { project, parent = 0 })).Should().Equal("Recipes", "Loose");
-        Titles(await Call("list_notes", new { project, parent = 1 })).Should().Equal("Pancakes");
+        Titles(await Call("list_notes", new { project, list = "Notes" })).Should().Equal("Loose", "Top", "Soup", "Pancakes");
+        Titles(await Call("list_notes", new { project, folder = "/" })).Should().Equal("Loose", "Top");
+        Titles(await Call("list_notes", new { project, folder = "Recipes" })).Should().Equal("Soup");
+        Titles(await Call("list_notes", new { project, folder = "recipes", recursive = true })).Should().Equal("Soup", "Pancakes");
         Titles(await Call("list_notes", new { project, tag = "misc" })).Should().Equal("Loose");
+        (await CallForError("list_notes", new { project, folder = "Nope" })).Should().Be($"Folder 'Nope' not found in list '{project}/Notes'.");
 
-        (await CallForError("update_note", new { project, list = "Notes", id = 1, parent = 3 })).Should().Be("A note cannot be moved under one of its own sub-notes.");
-        (await CallForError("update_note", new { project, list = "Notes", id = 1, parent = 1 })).Should().Be("A note cannot be its own parent note.");
-        (await CallForError("create_note", new { project, list = "Notes", title = "X", parent = 99 })).Should().Be($"Parent note #99 not found in list '{project}/Notes'.");
+        JsonElement folders = await Call("list_note_folders", new { project, list = "Notes" });
+        folders.EnumerateArray().Select(f => f.GetProperty("path").GetString()).Should().Equal("Recipes", "Recipes/Sweet");
+        folders[0].GetProperty("noteCount").GetInt32().Should().Be(1);
+        folders[0].GetProperty("folderCount").GetInt32().Should().Be(1);
 
-        JsonElement top = await Call("update_note", new { project, list = "Notes", id = 3, parent = 0 });
-        top.TryGetProperty("parent", out _).Should().BeFalse();
-        (await Call("get_note", new { project, list = "Notes", id = 2 })).GetProperty("parent").GetInt32().Should().Be(1);
+        // Moving a note between folders moves its file.
+        JsonElement moved = await Call("update_note", new { project, list = "Notes", id = 1, folder = "/" });
+        moved.TryGetProperty("folder", out _).Should().BeFalse();
+        moved.GetProperty("filePath").GetString().Should().EndWith(Path.Combine("Notes", "0001-pancakes.md"));
+        (await Call("get_note", new { project, list = "Notes", id = 2 })).GetProperty("folder").GetString().Should().Be("Recipes");
+
+        // Renaming / moving a folder takes its contents along.
+        JsonElement renamed = await Call("update_note_folder", new { project, list = "Notes", path = "Recipes/Sweet", newName = "Desserts", moveTo = "/", description = "Sweet things" });
+        renamed.GetProperty("path").GetString().Should().Be("Desserts");
+        renamed.GetProperty("description").GetString().Should().Be("Sweet things");
+        (await CallForError("update_note_folder", new { project, list = "Notes", path = "Recipes", moveTo = "Recipes" })).Should().Be("Cannot move folder 'Recipes' into itself.");
+        (await CallForError("create_note_folder", new { project, list = "Notes", path = "Recipes" })).Should().Contain("already exists");
+        (await CallForError("create_note_folder", new { project, list = "Bugs", path = "X" })).Should().Contain("holds issues");
+
+        (await CallForError("delete_note_folder", new { project, list = "Notes", path = "Recipes" })).Should().Contain("confirm: true");
+        (await Call("delete_note_folder", new { project, list = "Notes", path = "Recipes", confirm = true })).GetProperty("ok").GetBoolean().Should().BeTrue();
+        Titles(await Call("list_notes", new { project, list = "Notes" })).Should().Equal("Pancakes", "Loose", "Top");
+        Directory.Exists(Path.Combine(projectPath, "Notes", "Recipes")).Should().BeFalse();
 
         JsonElement item = await Call("create_note", new { project, list = "Notes", title = "Gone soon" });
         string path = item.GetProperty("filePath").GetString()!;

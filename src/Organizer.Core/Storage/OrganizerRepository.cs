@@ -207,6 +207,55 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     // ---------------------------------------------------------------- external changes
 
+    // ---------------------------------------------------------------- folders
+
+    public string NextFolderName(ItemList list, NoteFolder? parent) => Store.NextFolderName(list, parent);
+
+    public async Task<NoteFolder> CreateFolderAsync(ItemList list, NoteFolder? parent, string name, CancellationToken ct = default)
+    {
+        var folder = await Locked(() => Store.CreateFolderAsync(list, parent, name, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.FolderAdded, list.Project, list) { Folder = folder });
+        return folder;
+    }
+
+    public async Task RenameFolderAsync(NoteFolder folder, string newName, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        string previous = folder.Name;
+        await Locked(() => Store.RenameFolderAsync(folder, newName, ct), ct).ConfigureAwait(false);
+        if (!previous.Equals(folder.Name, StringComparison.Ordinal))
+        {
+            Raise(new RepositoryChangedEventArgs(ChangeKind.FolderRenamed, folder.List.Project, folder.List) { Folder = folder, PreviousName = previous });
+        }
+    }
+
+    public async Task MoveFolderAsync(NoteFolder folder, NoteFolder? target, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        NoteFolder? previous = folder.Parent;
+        if (ReferenceEquals(previous, target))
+        {
+            return;
+        }
+
+        await Locked(() => Store.MoveFolderAsync(folder, target, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.FolderMoved, folder.List.Project, folder.List) { Folder = folder, PreviousFolder = previous });
+    }
+
+    public async Task DeleteFolderAsync(NoteFolder folder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        await Locked(() => Store.DeleteFolderAsync(folder, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.FolderRemoved, folder.List.Project, folder.List) { Folder = folder });
+    }
+
+    public async Task SaveFolderAsync(NoteFolder folder, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        await Locked(() => Store.SaveFolderAsync(folder, ct), ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.FolderChanged, folder.List.Project, folder.List) { Folder = folder });
+    }
+
     public async Task SyncAsync(IReadOnlyCollection<string> changedPaths, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(changedPaths);
@@ -372,6 +421,14 @@ public sealed class OrganizerRepository : IOrganizerRepository
             var list = project is null ? null : FindListByPath(project, info.ListPath!);
             if (project is null || list is null)
             {
+                await SyncListAsync(info.ProjectPath!, info.ListPath!, ct).ConfigureAwait(false);
+                return;
+            }
+
+            string directory = Path.GetDirectoryName(info.Path) ?? "";
+            if (!directory.Equals(list.Path, PathGuard.PathComparison) && list.FolderAt(directory) is null)
+            {
+                // A file in a folder the model does not know yet (created together with the file): reload the whole list.
                 await SyncListAsync(info.ProjectPath!, info.ListPath!, ct).ConfigureAwait(false);
                 return;
             }

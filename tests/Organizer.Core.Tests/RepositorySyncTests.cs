@@ -201,6 +201,84 @@ public sealed class RepositorySyncTests : IAsyncLifetime
         _one.List.Should().BeNull();
     }
 
+    // ---------------------------------------------------------------- folders of notes lists
+
+    [Fact]
+    public async Task New_note_folder_with_a_file_reloads_the_list_and_files_the_note_in_it()
+    {
+        var notes = await _repo.CreateListAsync(_work, "Notes", ListType.Notes);
+        _events.Clear();
+        _tmp.WriteFile("Work/Notes/Recipes/Sweet/0004-pancakes.md", "---\nid: 4\ntitle: Pancakes\n---\n");
+
+        // The watcher reports the new directories and the file; the deepest paths lose to the list reload.
+        await Sync("Work/Notes/Recipes", "Work/Notes/Recipes/Sweet", "Work/Notes/Recipes/Sweet/0004-pancakes.md");
+
+        var e = _events.Should().ContainSingle().Subject;
+        e.Kind.Should().Be(ChangeKind.StructureChanged);
+        e.List.Should().BeSameAs(notes);
+        var sweet = notes.FindFolder("Recipes/Sweet");
+        sweet.Should().NotBeNull();
+        notes.Items.Should().ContainSingle().Which.Folder.Should().BeSameAs(sweet);
+        notes.NextId.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Note_file_dropped_into_a_known_folder_is_one_item_change()
+    {
+        var notes = await _repo.CreateListAsync(_work, "Notes", ListType.Notes);
+        var recipes = await _repo.CreateFolderAsync(notes, null, "Recipes");
+        _events.Clear();
+        _tmp.WriteFile("Work/Notes/Recipes/0004-soup.md", "---\nid: 4\ntitle: Soup\n---\n");
+
+        await Sync("Work/Notes/Recipes/0004-soup.md");
+
+        var e = _events.Should().ContainSingle().Subject;
+        e.Kind.Should().Be(ChangeKind.ItemAdded);
+        e.Item!.Folder.Should().BeSameAs(recipes);
+    }
+
+    [Fact]
+    public async Task Deleted_note_folder_reloads_the_list_and_detaches_its_notes()
+    {
+        var notes = await _repo.CreateListAsync(_work, "Notes", ListType.Notes);
+        var recipes = await _repo.CreateFolderAsync(notes, null, "Recipes");
+        var soup = await _repo.CreateItemAsync(notes, new Note { Title = "Soup", Folder = recipes });
+        _events.Clear();
+        Directory.Delete(recipes.Path, recursive: true);
+
+        await Sync("Work/Notes/Recipes", "Work/Notes/Recipes/0001-soup.md");
+
+        _events.Should().ContainSingle().Which.Kind.Should().Be(ChangeKind.StructureChanged);
+        notes.Folders.Should().BeEmpty();
+        soup.List.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Folder_operations_raise_their_own_events()
+    {
+        var notes = await _repo.CreateListAsync(_work, "Notes", ListType.Notes);
+        _events.Clear();
+
+        var recipes = await _repo.CreateFolderAsync(notes, null, "Recipes");
+        var archive = await _repo.CreateFolderAsync(notes, null, "Archive");
+        await _repo.RenameFolderAsync(recipes, "Cooking");
+        await _repo.RenameFolderAsync(recipes, "Cooking");
+        await _repo.MoveFolderAsync(recipes, archive);
+        await _repo.MoveFolderAsync(recipes, archive);
+        recipes.Description = "d";
+        await _repo.SaveFolderAsync(recipes);
+        await _repo.DeleteFolderAsync(archive);
+
+        _events.Select(e => e.Kind).Should().Equal(
+            ChangeKind.FolderAdded, ChangeKind.FolderAdded, ChangeKind.FolderRenamed, ChangeKind.FolderMoved, ChangeKind.FolderChanged, ChangeKind.FolderRemoved);
+        _events.All(e => ReferenceEquals(e.List, notes) && !e.IsExternal).Should().BeTrue();
+        _events[2].PreviousName.Should().Be("Recipes");
+        _events[3].Folder.Should().BeSameAs(recipes);
+        _events[3].PreviousFolder.Should().BeNull();
+        _events[5].Folder.Should().BeSameAs(archive);
+        notes.Folders.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task List_metadata_change_reloads_the_list_in_place()
     {

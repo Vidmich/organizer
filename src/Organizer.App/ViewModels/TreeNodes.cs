@@ -24,21 +24,32 @@ public static class TreeOrder
         return byOrder != 0 ? byOrder : string.Compare(x.Model.Name, y.Model.Name, StringComparison.CurrentCultureIgnoreCase);
     };
 
+    /// <summary>Under a list or folder: folders first (by name), then items (by order, id), then the "+ New item" placeholder.</summary>
     public static readonly Comparison<TreeNodeViewModel> Items = (a, b) =>
     {
-        // The "+ New item" placeholder (see ListNodeVm.SyncPlaceholder) sorts after real items.
-        if (a is not ItemNodeVm x)
+        int byRank = Rank(a).CompareTo(Rank(b));
+        if (byRank != 0)
         {
-            return b is ItemNodeVm ? 1 : 0;
+            return byRank;
         }
 
-        if (b is not ItemNodeVm y)
+        switch (a, b)
         {
-            return -1;
+            case (FolderNodeVm f, FolderNodeVm g):
+                return string.Compare(f.Model.Name, g.Model.Name, StringComparison.CurrentCultureIgnoreCase);
+            case (ItemNodeVm x, ItemNodeVm y):
+                int byOrder = x.Model.Order.CompareTo(y.Model.Order);
+                return byOrder != 0 ? byOrder : x.Model.Id.CompareTo(y.Model.Id);
+            default:
+                return 0;
         }
 
-        int byOrder = x.Model.Order.CompareTo(y.Model.Order);
-        return byOrder != 0 ? byOrder : x.Model.Id.CompareTo(y.Model.Id);
+        static int Rank(TreeNodeViewModel node) => node switch
+        {
+            FolderNodeVm => 0,
+            ItemNodeVm => 1,
+            _ => 2, // the placeholder (see ListNodeVm.SyncPlaceholder)
+        };
     };
 
     /// <summary>Inserts <paramref name="node"/> after every sibling that sorts before or equal to it.</summary>
@@ -136,11 +147,17 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// <summary>Number of item nodes, nested ones included (the placeholder does not count).</summary>
     public int ItemCount => Items.Count();
 
-    /// <summary>Every item node of the list, at the list level or nested under a milestone / note.</summary>
+    /// <summary>Every item node of the list, at the list level or nested under a milestone / in a folder.</summary>
     public IEnumerable<ItemNodeVm> Items => Descendants().OfType<ItemNodeVm>();
 
-    /// <summary>The nodes that can hold items: milestones (at the list level) and notes (at any depth).</summary>
-    public IEnumerable<ItemNodeVm> Containers => Items.Where(n => n.CanHoldItems);
+    /// <summary>Every folder node of the list, any depth.</summary>
+    public IEnumerable<FolderNodeVm> Folders => Descendants().OfType<FolderNodeVm>();
+
+    /// <summary>The nodes that can hold items and are expandable: milestones (at the list level) and folders (at any depth).</summary>
+    public IEnumerable<TreeNodeViewModel> Containers => Descendants().Where(n => n is FolderNodeVm or ItemNodeVm { CanHoldItems: true });
+
+    /// <summary>True for a notes list: it can hold folders.</summary>
+    public bool CanHoldFolders => Model.Type == ListType.Notes;
 
     /// <summary>
     /// Re-reads name and glyph and keeps the "+ New item" placeholder in step with the item
@@ -155,20 +172,27 @@ public sealed class ListNodeVm : TreeNodeViewModel
     }
 
     /// <summary>
-    /// Rebuilds the item nodes from the model: tasks under their milestone, notes under their parent
-    /// note (any depth), everything else at the list level; a broken parent link counts as top level
-    /// (see <see cref="ItemTree.ParentOf"/>). Archived items get no node. Containers that were
-    /// collapsed stay collapsed; new ones start open.
+    /// Rebuilds the nodes from the model: the folders of a notes list (any depth, before the items),
+    /// notes inside their folder, tasks under their milestone, everything else at the list level; a
+    /// broken parent link counts as top level (see <see cref="ItemTree.ParentOf"/>). Archived items
+    /// get no node. Containers that were collapsed stay collapsed; new ones start open.
     /// </summary>
     public void Rebuild()
     {
         var collapsed = Containers.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
         Children.Clear();
+        foreach (NoteFolder folder in Model.Folders)
+        {
+            AddFolder(this, folder);
+        }
+
         var nodes = new Dictionary<int, ItemNodeVm>();
         IEnumerable<Item> ordered = Model.Items.Where(i => !i.IsArchived).OrderBy(i => i.Order).ThenBy(i => i.Id);
         foreach (Item item in ordered.OrderBy(i => ItemTree.DepthOf(Model, i))) // parents before their children; stable within a depth
         {
-            TreeNodeViewModel parent = ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
+            TreeNodeViewModel parent = item.Folder is { } folder
+                ? FindFolder(folder) ?? (TreeNodeViewModel)this
+                : ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
             var node = new ItemNodeVm(Owner, this, parent, item);
             node.IsExpanded = !collapsed.Contains(node.Path);
             TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
@@ -176,15 +200,31 @@ public sealed class ListNodeVm : TreeNodeViewModel
         }
 
         Refresh();
+
+        void AddFolder(TreeNodeViewModel parent, NoteFolder folder)
+        {
+            var node = new FolderNodeVm(Owner, this, parent, folder);
+            node.IsExpanded = !collapsed.Contains(node.Path);
+            TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
+            foreach (NoteFolder child in folder.Folders)
+            {
+                AddFolder(node, child);
+            }
+        }
     }
 
     /// <summary>
-    /// The node <paramref name="item"/> belongs under: its milestone / parent note, or the list
+    /// The node <paramref name="item"/> belongs under: its folder, its milestone, or the list
     /// itself. The parent must already have a node, and it must not be the item's own node or one
     /// below it (a parent link that was edited into a cycle on disk).
     /// </summary>
     public TreeNodeViewModel ParentFor(Item item)
     {
+        if (item.Folder is { } folder)
+        {
+            return FindFolder(folder) ?? (TreeNodeViewModel)this;
+        }
+
         if (ItemTree.ParentOf(Model, item) is not { } parent || FindItem(parent) is not { } parentNode)
         {
             return this;
@@ -194,11 +234,23 @@ public sealed class ListNodeVm : TreeNodeViewModel
         return own is not null && (ReferenceEquals(own, parentNode) || own.IsAncestorOf(parentNode)) ? this : parentNode;
     }
 
-    /// <summary>Shows a <see cref="NewItemNodeVm"/> as the only child while the list has no items.</summary>
+    /// <summary>The node a folder belongs under: its parent folder's node, or the list.</summary>
+    public TreeNodeViewModel ParentFor(NoteFolder folder) =>
+        folder.Parent is { } parent ? FindFolder(parent) ?? (TreeNodeViewModel)this : this;
+
+    public FolderNodeVm? FindFolder(NoteFolder folder) =>
+        Folders.FirstOrDefault(n => ReferenceEquals(n.Model, folder))
+        ?? FindFolder(folder.RelativePath);
+
+    /// <summary>The folder node at a path inside the list (<c>Recipes/Sweet</c>, case-insensitive).</summary>
+    public FolderNodeVm? FindFolder(string relativePath) =>
+        Folders.FirstOrDefault(n => n.Model.RelativePath.Equals(relativePath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Shows a <see cref="NewItemNodeVm"/> as the only child while the list has neither items nor folders.</summary>
     private void SyncPlaceholder()
     {
         NewItemNodeVm? placeholder = Children.OfType<NewItemNodeVm>().FirstOrDefault();
-        bool empty = ItemCount == 0;
+        bool empty = ItemCount == 0 && !Folders.Any();
         if (empty && placeholder is null)
         {
             Children.Add(new NewItemNodeVm(Owner, this));
@@ -222,6 +274,52 @@ public sealed class ListNodeVm : TreeNodeViewModel
         ?? FindItem(item.Id);
 
     public ItemNodeVm? FindItem(int id) => Items.FirstOrDefault(n => n.Model.Id == id);
+}
+
+/// <summary>
+/// A sub-folder of a notes list (<see cref="NoteFolder"/>): holds its sub-folders (first) and its
+/// notes. <see cref="List"/> is the folder's list whatever the node hangs off.
+/// </summary>
+public sealed class FolderNodeVm : TreeNodeViewModel
+{
+    public FolderNodeVm(MainViewModel owner, ListNodeVm list, TreeNodeViewModel parent, NoteFolder model)
+        : base(owner, parent)
+    {
+        Model = model ?? throw new ArgumentNullException(nameof(model));
+        List = list ?? throw new ArgumentNullException(nameof(list));
+        Refresh();
+    }
+
+    public NoteFolder Model { get; }
+
+    public ListNodeVm List { get; }
+
+    public override TreeNodeKind Kind => TreeNodeKind.Folder;
+
+    public override string Path => $"{List.Path}/{Model.RelativePath}";
+
+    public override string FolderPath => Model.Path;
+
+    public override string Tooltip => $"Folder {Model.RelativePath}\n{Model.Path}";
+
+    /// <summary>The notes and folders directly inside, for menus and prompts: "3 notes, 1 folder".</summary>
+    public string ContentsText
+    {
+        get
+        {
+            int notes = Model.AllItems().Count();
+            int folders = Model.Descendants().Count();
+            string n = notes == 1 ? "1 note" : $"{notes} notes";
+            return folders == 0 ? n : $"{n} and {(folders == 1 ? "1 folder" : $"{folders} folders")}";
+        }
+    }
+
+    public override void Refresh()
+    {
+        Name = Model.Name;
+        Glyph = TreeGlyphs.NoteFolder;
+        base.Refresh();
+    }
 }
 
 /// <summary>
@@ -261,8 +359,8 @@ public sealed class NewItemNodeVm : TreeNodeViewModel
 }
 
 /// <summary>
-/// An item row. A milestone holds its tasks and a note holds its sub-notes (<see cref="CanHoldItems"/>);
-/// issues and plain tasks are leaves. <see cref="List"/> is the item's list whatever the node hangs off.
+/// An item row. A milestone holds its tasks (<see cref="CanHoldItems"/>); issues, plain tasks and
+/// notes are leaves (notes sit in folder nodes). <see cref="List"/> is the item's list whatever the node hangs off.
 /// </summary>
 public sealed class ItemNodeVm : TreeNodeViewModel
 {
@@ -273,7 +371,6 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     {
         _model = model ?? throw new ArgumentNullException(nameof(model));
         List = list ?? throw new ArgumentNullException(nameof(list));
-        Children.CollectionChanged += (_, _) => Glyph = GlyphFor(Model, Children.Count); // a note with sub-notes shows as a folder
         Refresh();
     }
 
@@ -295,10 +392,10 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     /// <summary>True for a milestone task: the node can hold the tasks assigned to it.</summary>
     public bool IsMilestone => Model is TaskItem { IsMilestone: true };
 
-    /// <summary>True when items can be nested under this node: a milestone, any note.</summary>
+    /// <summary>True when items can be nested under this node: a milestone.</summary>
     public bool CanHoldItems => Model.CanHoldItems;
 
-    /// <summary>"New note inside": the context-menu entry that creates a child (shown for containers only).</summary>
+    /// <summary>"New task inside": the context-menu entry that creates a child (shown for milestones only).</summary>
     public string NewChildText => $"New {List.Noun} inside";
 
     public override string Path => $"{List.Path}/{Model.Id}";
@@ -316,12 +413,10 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     public override void Refresh()
     {
         Name = Model.Title.Length == 0 ? $"#{Model.Id}" : Model.Title;
-        Glyph = GlyphFor(Model, Children.Count);
+        Glyph = TreeGlyphs.ForItem(Model);
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(Link));
         OnPropertyChanged(nameof(CanHoldItems));
         base.Refresh();
     }
-
-    private static string GlyphFor(Item item, int children) => item is Note && children > 0 ? TreeGlyphs.NoteFolder : TreeGlyphs.ForItem(item);
 }

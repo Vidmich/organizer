@@ -13,7 +13,7 @@ public enum DataPathKind
     ListFolder,
     /// <summary><c>&lt;project&gt;/&lt;list&gt;/_list.md</c></summary>
     ListMetadata,
-    /// <summary><c>&lt;project&gt;/&lt;list&gt;/NNNN-slug.md</c></summary>
+    /// <summary><c>&lt;project&gt;/&lt;list&gt;/NNNN-slug.md</c>, or the same inside a sub-folder of a notes list.</summary>
     ItemFile,
 }
 
@@ -26,7 +26,12 @@ public readonly record struct DataPathInfo(DataPathKind Kind, string Path, strin
     public static DataPathInfo Ignored(string path) => new(DataPathKind.Ignored, path, null, null);
 }
 
-/// <summary>Maps file system paths onto the <c>root/project/list/item.md</c> layout.</summary>
+/// <summary>
+/// Maps file system paths onto the <c>root/project/list/item.md</c> layout. A notes list may hold
+/// sub-folders (any depth): an item file inside one classifies as <see cref="DataPathKind.ItemFile"/>
+/// of that list, a sub-folder itself or its <c>_folder.md</c> as <see cref="DataPathKind.ListFolder"/>
+/// (the list is reloaded as a whole).
+/// </summary>
 public static class DataPath
 {
     /// <summary>
@@ -47,7 +52,7 @@ public static class DataPath
         }
 
         string[] segments = path[(root.Length + 1)..].Split(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
-        if (segments.Length is 0 or > 3 || segments.Any(s => s.Length == 0 || s.StartsWith('.')))
+        if (segments.Length is 0 || segments.Any(s => s.Length == 0 || s.StartsWith('.')))
         {
             return DataPathInfo.Ignored(path);
         }
@@ -76,13 +81,18 @@ public static class DataPath
                     : DataPathInfo.Ignored(path);
 
             default:
-                if (isFolder)
+                string listPath = System.IO.Path.Combine(projectPath, segments[1]);
+                // A directory, or a vanished entry without an extension (a deleted folder), or a folder's metadata.
+                bool subFolder = Directory.Exists(path)
+                    || (!File.Exists(path) && !System.IO.Path.HasExtension(name))
+                    || name.Equals(NoteFolder.MetadataFileName, StringComparison.OrdinalIgnoreCase);
+                if (subFolder)
                 {
-                    return DataPathInfo.Ignored(path);
+                    // A sub-folder of a notes list (or its metadata): the list is reloaded as a whole.
+                    return new(DataPathKind.ListFolder, listPath, projectPath, listPath);
                 }
 
-                string listPath = System.IO.Path.Combine(projectPath, segments[1]);
-                if (name.Equals(ItemList.MetadataFileName, StringComparison.OrdinalIgnoreCase))
+                if (segments.Length == 3 && name.Equals(ItemList.MetadataFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     return new(DataPathKind.ListMetadata, path, projectPath, listPath);
                 }

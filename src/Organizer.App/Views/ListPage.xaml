@@ -198,20 +198,33 @@
             </StackPanel>
         </DataTemplate>
 
-        <!--  Notes: cards with title, preview, tags, updated; sub-notes are indented under their parent  -->
+        <!--  Notes: cards with title, preview, tags, updated; a filter hit from a sub-folder names its folder  -->
         <DataTemplate x:Key="NoteRowTemplate" x:DataType="vm:NoteRowVm">
             <Border
-                Margin="{x:Bind Indent, Mode=OneWay}"
+                Margin="0,3,0,3"
                 Padding="14,10"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                 BorderThickness="1"
                 CornerRadius="6">
                 <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto">
-                    <TextBlock
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="{x:Bind Title, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind Title, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Spacing="4"
+                            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasLocation), Mode=OneWay}">
+                            <FontIcon
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Glyph="&#xE8B7;" />
+                            <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind LocationText, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
                     <TextBlock
                         Grid.Column="1"
                         Margin="12,0,0,0"
@@ -240,15 +253,57 @@
             </Border>
         </DataTemplate>
 
+        <!--  Sub-folders of a notes list / folder: shown before the notes, like Explorer; double-click opens the folder  -->
+        <DataTemplate x:Key="FolderRowTemplate" x:DataType="vm:FolderRowVm">
+            <Border
+                Margin="0,3,0,3"
+                Padding="14,10"
+                Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="6">
+                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                    <FontIcon
+                        Grid.RowSpan="2"
+                        Margin="0,0,12,0"
+                        VerticalAlignment="Center"
+                        FontSize="20"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Glyph="{x:Bind Glyph}" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        Text="{x:Bind Name, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <TextBlock
+                        Grid.Column="2"
+                        Margin="12,0,0,0"
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind CountText, Mode=OneWay}" />
+                    <TextBlock
+                        Grid.Row="1"
+                        Grid.Column="1"
+                        Grid.ColumnSpan="2"
+                        Margin="0,4,0,0"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        MaxLines="1"
+                        Text="{x:Bind Preview, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasPreview), Mode=OneWay}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
         <local:ListRowTemplateSelector
             x:Key="RowTemplateSelector"
+            FolderTemplate="{StaticResource FolderRowTemplate}"
             GroupHeaderTemplate="{StaticResource TaskGroupHeaderTemplate}"
             IssueTemplate="{StaticResource IssueRowTemplate}"
             NoteTemplate="{StaticResource NoteRowTemplate}"
             TaskTemplate="{StaticResource TaskRowTemplate}" />
     </Page.Resources>
 
-    <Grid Padding="24,16,24,12" RowDefinitions="Auto,Auto,Auto,*">
+    <Grid Padding="24,16,24,12" RowDefinitions="Auto,Auto,Auto,Auto,*">
 
         <!--  Title row  -->
         <Grid ColumnDefinitions="*,Auto">
@@ -294,6 +349,12 @@
                         <TextBlock Text="New milestone" />
                     </StackPanel>
                 </Button>
+                <Button Command="{x:Bind ViewModel.NewFolderCommand}" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsNotes)}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE8F4;" />
+                        <TextBlock Text="New folder" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -331,10 +392,16 @@
                     Content="Hide completed"
                     IsChecked="{x:Bind ViewModel.HideCompleted, Mode=TwoWay}"
                     Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}" />
-                <TextBlock
-                    Style="{StaticResource SecondaryText}"
-                    Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}"
-                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsNotes)}" />
+                <StackPanel
+                    Orientation="Horizontal"
+                    Spacing="12"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsNotes)}">
+                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind ViewModel.FolderInfoText, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsFolder)}" />
+                </StackPanel>
             </StackPanel>
             <StackPanel
                 Grid.Column="1"
@@ -464,9 +531,20 @@
             </Grid>
         </Border>
 
+        <!--  A folder's description (from its _folder.md)  -->
+        <TextBlock
+            Grid.Row="2"
+            Margin="0,12,0,0"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            MaxLines="4"
+            Text="{x:Bind ViewModel.Description, Mode=OneWay}"
+            TextTrimming="CharacterEllipsis"
+            TextWrapping="Wrap"
+            Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasDescription), Mode=OneWay}" />
+
         <!--  Column headers (issues / tasks); aligned with the row grids incl. the ListViewItem padding  -->
         <Grid
-            Grid.Row="2"
+            Grid.Row="3"
             Margin="12,12,12,0"
             Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasRows), Mode=OneWay}">
             <Grid ColumnDefinitions="56,*,150,140,200,110" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
@@ -515,7 +593,7 @@
         <!--  Rows (the host grid is the drop surface so an empty list accepts drops too)  -->
         <Grid
             x:Name="RowsHost"
-            Grid.Row="3"
+            Grid.Row="4"
             Margin="0,4,0,0"
             AllowDrop="True"
             DragLeave="RowsHost_DragLeave"
