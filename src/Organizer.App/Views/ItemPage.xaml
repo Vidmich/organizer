@@ -125,7 +125,7 @@
                 <Button
                     Command="{x:Bind ViewModel.SaveCommand}"
                     Style="{StaticResource AccentButtonStyle}"
-                    ToolTipService.ToolTip="Save (Ctrl+S)">
+                    ToolTipService.ToolTip="Save and close (Ctrl+S)">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon FontSize="14" Glyph="&#xE74E;" />
                         <TextBlock Text="Save" />

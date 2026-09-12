@@ -641,8 +641,19 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The Save button / Ctrl+S: writes the item and, when that worked, closes the editor by showing
+    /// the item's list. Autosave and the "Save changes?" prompt use <see cref="SaveAsync"/> directly
+    /// and leave the page where it is.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanSave))]
-    private Task Save() => SaveAsync();
+    private async Task Save()
+    {
+        if (await SaveAsync() && Model.List is { } list)
+        {
+            _owner.ShowList(list);
+        }
+    }
 
     /// <summary>
     /// Writes the editor's fields to the file (a draft is created in its list first, see

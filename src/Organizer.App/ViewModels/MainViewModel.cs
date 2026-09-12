@@ -1176,6 +1176,23 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateStatus();
     });
 
+    /// <summary>
+    /// Shows <paramref name="list"/>'s page, selecting its tree node; used by the item editor after a
+    /// manual save to close the item.
+    /// </summary>
+    public void ShowList(ItemList list)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        if (FindListNode(list) is { } node && !ReferenceEquals(SelectedNode, node))
+        {
+            SelectNode(node); // navigates through the selection
+        }
+        else
+        {
+            _navigation.NavigateToList(list); // no node, or its node is already selected (a draft's list)
+        }
+    }
+
     /// <summary>Confirms and deletes <paramref name="item"/>; used by the item editor's Delete button.</summary>
     public Task DeleteItemAsync(Item item) => RunAsync("Delete", async () =>
     {
