@@ -263,7 +263,8 @@ public partial class App : Application
 
         // MCP: the server reads the open workspace; the controller starts/stops it as the settings say.
         services.AddSingleton<IRepositoryAccessor, WorkspaceRepositoryAccessor>();
-        services.AddSingleton<IMcpServerHost>(sp => new McpServerHost(sp.GetRequiredService<IRepositoryAccessor>(), sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<IMcpToolPolicy, SettingsToolPolicy>();
+        services.AddSingleton<IMcpServerHost>(sp => new McpServerHost(sp.GetRequiredService<IRepositoryAccessor>(), sp.GetRequiredService<ILoggerFactory>(), sp.GetRequiredService<IMcpToolPolicy>()));
         services.AddSingleton<McpController>();
 
         return services.BuildServiceProvider();

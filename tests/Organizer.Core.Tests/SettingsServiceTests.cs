@@ -122,6 +122,23 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Mcp_disabled_tools_are_cleaned_sorted_and_round_trip()
+    {
+        WriteSettings("{ \"mcpDisabledTools\": [\"delete_project\", \"\", null, \" set_issue_status \", \"delete_project\"] }");
+        using var service = NewService();
+
+        await service.LoadAsync();
+        service.Current.McpDisabledTools.Should().Equal("delete_project", "set_issue_status");
+        _log.Warnings.Should().BeEmpty();
+
+        await service.UpdateAsync(s => s.McpDisabledTools = ["search"]);
+        using var reloaded = NewService();
+        await reloaded.LoadAsync();
+        reloaded.Current.McpDisabledTools.Should().Equal("search");
+        AppSettings.PropertyNames.Should().Contain(nameof(AppSettings.McpDisabledTools));
+    }
+
+    [Fact]
     public async Task Legacy_expanded_paths_are_ignored()
     {
         // Older versions stored the expanded nodes; now everything is open unless collapsed.

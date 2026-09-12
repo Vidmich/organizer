@@ -57,6 +57,12 @@ public sealed class AppSettings
     /// <summary>Loopback port of the MCP server; see <see cref="SettingsValidator.MinPort"/>/<see cref="SettingsValidator.MaxPort"/>.</summary>
     public int McpPort { get; set; } = DefaultMcpPort;
 
+    /// <summary>
+    /// Names of the MCP tools the server must not expose (Settings ▸ MCP server ▸ Tools); every
+    /// other tool, including ones added by a newer version, is exposed. Sorted, no duplicates.
+    /// </summary>
+    public IReadOnlyList<string> McpDisabledTools { get; set; } = [];
+
     /// <summary>Start with only the tray icon visible.</summary>
     public bool StartMinimized { get; set; }
 
@@ -87,6 +93,7 @@ public sealed class AppSettings
         (nameof(DataPath), (a, b) => PathGuard.PathComparer.Equals(a.DataPath, b.DataPath)),
         (nameof(McpEnabled), (a, b) => a.McpEnabled == b.McpEnabled),
         (nameof(McpPort), (a, b) => a.McpPort == b.McpPort),
+        (nameof(McpDisabledTools), (a, b) => a.McpDisabledTools.SequenceEqual(b.McpDisabledTools, StringComparer.Ordinal)),
         (nameof(StartMinimized), (a, b) => a.StartMinimized == b.StartMinimized),
         (nameof(MinimizeToTray), (a, b) => a.MinimizeToTray == b.MinimizeToTray),
         (nameof(Autosave), (a, b) => a.Autosave == b.Autosave),
@@ -99,7 +106,7 @@ public sealed class AppSettings
     /// <summary>Property names in declaration order; the same names appear in <see cref="SettingsChangedEventArgs.Properties"/>.</summary>
     public static IReadOnlyList<string> PropertyNames { get; } = Properties.Select(p => p.Name).ToArray();
 
-    /// <summary>Shallow copy; <see cref="WindowPlacement"/> and <see cref="CollapsedPaths"/> are treated as immutable so sharing them is safe.</summary>
+    /// <summary>Shallow copy; <see cref="WindowPlacement"/>, <see cref="CollapsedPaths"/> and <see cref="McpDisabledTools"/> are treated as immutable so sharing them is safe.</summary>
     public AppSettings Clone() => (AppSettings)MemberwiseClone();
 
     /// <summary>Overwrites every property with the values from <paramref name="source"/>.</summary>
@@ -110,6 +117,7 @@ public sealed class AppSettings
         DataPath = source.DataPath;
         McpEnabled = source.McpEnabled;
         McpPort = source.McpPort;
+        McpDisabledTools = source.McpDisabledTools;
         StartMinimized = source.StartMinimized;
         MinimizeToTray = source.MinimizeToTray;
         Autosave = source.Autosave;

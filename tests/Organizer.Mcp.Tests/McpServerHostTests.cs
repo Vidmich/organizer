@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using Organizer.Core.Storage;
 using Organizer.Mcp.Hosting;
 
 namespace Organizer.Mcp.Tests;
@@ -124,6 +125,37 @@ public class McpServerHostTests
     }
 
     [Fact]
+    public async Task Disabled_tools_are_neither_listed_nor_callable()
+    {
+        using var folder = new TempDataFolder();
+        var repository = new OrganizerRepository(folder.NewStore());
+        await repository.LoadAsync();
+        var disabled = new HashSet<string> { "delete_project", "set_issue_status" };
+        var policy = new TogglePolicy(disabled);
+        var host = new McpServerHost(new FixedRepositoryAccessor(repository), policy: policy);
+        int port = McpTestHost.FreePort();
+        await host.StartAsync(port);
+        try
+        {
+            await using var client = await McpTestHost.ConnectAsync(port);
+            IList<McpClientTool> tools = await client.ListToolsAsync();
+            tools.Select(t => t.Name).Should().NotContain("delete_project").And.NotContain("set_issue_status").And.Contain("create_project");
+
+            CallToolResult refused = await client.CallToolAsync("delete_project", new Dictionary<string, object?> { ["project"] = "X", ["confirm"] = true });
+            refused.IsError.Should().BeTrue();
+            string.Join("", refused.Content.OfType<TextContentBlock>().Select(c => c.Text)).Should().Contain("switched off in Organizer");
+
+            disabled.Remove("delete_project"); // the policy is consulted per call: no restart needed
+            (await client.ListToolsAsync()).Select(t => t.Name).Should().Contain("delete_project");
+            (await McpTestHost.CallForErrorAsync(client, "delete_project", new { project = "X", confirm = true })).Should().Be("Project 'X' not found.");
+        }
+        finally
+        {
+            await host.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task Tools_report_no_open_folder_when_there_is_no_repository()
     {
         var accessor = new FixedRepositoryAccessor(null);
@@ -140,5 +172,11 @@ public class McpServerHostTests
         {
             await host.DisposeAsync();
         }
+    }
+
+    /// <summary>A policy over a live set, so a test can flip tools while the server runs.</summary>
+    private sealed class TogglePolicy(HashSet<string> disabled) : IMcpToolPolicy
+    {
+        public bool IsEnabled(string toolName) => !disabled.Contains(toolName);
     }
 }

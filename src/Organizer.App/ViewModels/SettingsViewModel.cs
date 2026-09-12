@@ -45,10 +45,12 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
+        McpTools = new McpToolsVm();
         LoadFromSettings();
         LoadStartupRegistration();
         AttachRepository();
         UpdateMcpStatus(_mcp.Status);
+        McpTools.Changed += OnMcpToolsChanged;
 
         _settings.Changed += OnSettingsChanged;
         _workspace.Changed += OnWorkspaceChanged;
@@ -141,6 +143,15 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public partial bool McpEnabled { get; set; }
 
     partial void OnMcpEnabledChanged(bool value) => Persist("MCP server", s => s.McpEnabled = value);
+
+    /// <summary>The tree of tools the server exposes (Settings ▸ MCP server ▸ Tools); every change is saved right away.</summary>
+    public McpToolsVm McpTools { get; }
+
+    private void OnMcpToolsChanged(object? sender, EventArgs e)
+    {
+        IReadOnlyList<string> disabled = McpTools.DisabledNames;
+        Persist("MCP tools", s => s.McpDisabledTools = disabled);
+    }
 
     /// <summary>The port as typed; <see cref="ApplyPortCommand"/> saves it. Double because <c>NumberBox</c> binds a double (NaN when empty).</summary>
     [ObservableProperty]
@@ -324,6 +335,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         DataPath = _workspace.DataPath ?? s.DataPath;
         McpEnabled = s.McpEnabled;
         PortValue = s.McpPort;
+        McpTools.Load(s.McpDisabledTools);
         StartMinimized = s.StartMinimized;
         MinimizeToTray = s.MinimizeToTray;
         Autosave = s.Autosave;
@@ -469,6 +481,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
         _disposed = true;
         _settings.Changed -= OnSettingsChanged;
+        McpTools.Changed -= OnMcpToolsChanged;
         _workspace.Changed -= OnWorkspaceChanged;
         _mcp.StatusChanged -= OnMcpStatusChanged;
         if (_repository is not null)

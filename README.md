@@ -60,7 +60,9 @@ each kind (`list_/create_/rename_/delete_issue_list`, `…_task_list`, `…_note
 (`list_issues`, `search_issues`, `get_/create_/update_/delete_issue`, `set_issue_status`),
 milestones and tasks (`list_/get_/create_/update_/delete_milestone`, `…_task`; tasks may belong
 to a milestone), notes (`list_/get_/create_/update_/delete_note`; notes nest like folders) — plus
-`search` across everything, `move_item`, and a `GET /health` endpoint. Client configuration (Claude Desktop, Claude Code, Cursor and other
+`search` across everything, `move_item`, and a `GET /health` endpoint. Settings ▸ MCP server ▸
+Tools switches individual tools (or every read / create / update / delete tool) off; a switched-off
+tool is not listed and a call to it is refused, effective immediately. Client configuration (Claude Desktop, Claude Code, Cursor and other
 `mcpServers`-style clients; the settings page has a copy button for it):
 
 ```json

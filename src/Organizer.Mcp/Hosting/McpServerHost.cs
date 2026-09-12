@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 using Organizer.Core.Settings;
@@ -34,15 +35,17 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
 
 
     private readonly IRepositoryAccessor _repositories;
+    private readonly IMcpToolPolicy _policy;
     private readonly ILoggerFactory _loggers;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private WebApplication? _app;
     private McpServerStatus _status = McpServerStatus.Stopped(AppSettings.DefaultMcpPort);
 
-    public McpServerHost(IRepositoryAccessor repositories, ILoggerFactory? loggers = null)
+    public McpServerHost(IRepositoryAccessor repositories, ILoggerFactory? loggers = null, IMcpToolPolicy? policy = null)
     {
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
+        _policy = policy ?? FixedToolPolicy.All;
         _loggers = loggers ?? NullLoggerFactory.Instance;
         _logger = _loggers.CreateLogger<McpServerHost>();
     }
@@ -190,7 +193,26 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
             })
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<OrganizerTools>(McpJson.Options)
-            .WithResources<OrganizerResources>();
+            .WithResources<OrganizerResources>()
+            .WithRequestFilters(filters => filters
+                // Tools switched off in the settings are neither listed nor callable (IMcpToolPolicy).
+                .AddListToolsFilter(next => async (request, ct) =>
+                {
+                    ListToolsResult result = await next(request, ct).ConfigureAwait(false);
+                    result.Tools = result.Tools.Where(t => _policy.IsEnabled(t.Name)).ToList();
+                    return result;
+                })
+                .AddCallToolFilter(next => (request, ct) =>
+                {
+                    string name = request.Params?.Name ?? "";
+                    if (!_policy.IsEnabled(name))
+                    {
+                        _logger.LogWarning("MCP call to disabled tool {Tool} refused", name);
+                        throw new McpException($"Tool '{name}' is switched off in Organizer (Settings ▸ MCP server ▸ Tools).");
+                    }
+
+                    return next(request, ct);
+                }));
 
         WebApplication app = builder.Build();
         app.MapMcp(McpEndpoint.Path);

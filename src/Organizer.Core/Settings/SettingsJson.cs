@@ -18,6 +18,8 @@ internal sealed class SettingsDocument
 
     public int? McpPort { get; set; }
 
+    public List<string?>? McpDisabledTools { get; set; }
+
     public bool? StartMinimized { get; set; }
 
     public bool? MinimizeToTray { get; set; }

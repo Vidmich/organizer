@@ -204,6 +204,16 @@ public sealed class SettingsService : ISettingsService, IDisposable
             }
         }
 
+        if (doc.McpDisabledTools is not null)
+        {
+            settings.McpDisabledTools = doc.McpDisabledTools
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t!.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray();
+        }
+
         settings.StartMinimized = doc.StartMinimized ?? settings.StartMinimized;
         settings.MinimizeToTray = doc.MinimizeToTray ?? settings.MinimizeToTray;
         settings.Autosave = doc.Autosave ?? settings.Autosave;

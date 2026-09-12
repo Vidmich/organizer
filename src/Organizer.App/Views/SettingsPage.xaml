@@ -3,7 +3,8 @@
     x:Class="Organizer.App.Views.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:vm="using:Organizer.App.ViewModels">
 
     <Page.Resources>
         <Style x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
@@ -17,6 +18,66 @@
         <Style x:Key="ButtonIcon" TargetType="FontIcon">
             <Setter Property="FontSize" Value="14" />
         </Style>
+
+        <!--  MCP tools tree: one switch per action across all groups  -->
+        <DataTemplate x:Key="McpActionTemplate" x:DataType="vm:McpActionVm">
+            <CheckBox
+                MinWidth="0"
+                IsChecked="{x:Bind IsEnabled, Mode=TwoWay}"
+                IsThreeState="False">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <TextBlock Text="{x:Bind Title}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind CountText, Mode=OneWay}" />
+                </StackPanel>
+            </CheckBox>
+        </DataTemplate>
+
+        <!--  One tool inside a group  -->
+        <DataTemplate x:Key="McpToolTemplate" x:DataType="vm:McpToolVm">
+            <CheckBox
+                MinWidth="0"
+                Margin="28,0,0,0"
+                IsChecked="{x:Bind IsEnabled, Mode=TwoWay}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="{x:Bind Title}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontFamily="Consolas"
+                        Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="{x:Bind Name}" />
+                </StackPanel>
+            </CheckBox>
+        </DataTemplate>
+
+        <!--  A group (projects, issues, ...): a three-state switch in the header, its tools inside  -->
+        <DataTemplate x:Key="McpGroupTemplate" x:DataType="vm:McpToolGroupVm">
+            <Expander
+                Margin="0,2"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Left">
+                <Expander.Header>
+                    <CheckBox
+                        MinWidth="0"
+                        IsChecked="{x:Bind IsEnabled, Mode=TwoWay}"
+                        IsThreeState="False">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind Title}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind CountText, Mode=OneWay}" />
+                        </StackPanel>
+                    </CheckBox>
+                </Expander.Header>
+                <ItemsControl ItemTemplate="{StaticResource McpToolTemplate}" ItemsSource="{x:Bind Tools}" />
+            </Expander>
+        </DataTemplate>
     </Page.Resources>
 
     <ScrollViewer Padding="32,24">
@@ -141,6 +202,35 @@
                                 <TextBlock Text="Copy client config" />
                             </StackPanel>
                         </Button>
+                    </controls:SettingsCard>
+                </controls:SettingsExpander.Items>
+            </controls:SettingsExpander>
+            <controls:SettingsExpander Description="Uncheck a tool to hide it from clients (it is not listed and a call is refused). Changes apply to the next request; no restart needed." Header="Tools">
+                <controls:SettingsExpander.HeaderIcon>
+                    <FontIcon Glyph="&#xE90F;" />
+                </controls:SettingsExpander.HeaderIcon>
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.McpTools.SummaryText, Mode=OneWay}" />
+                <controls:SettingsExpander.Items>
+                    <controls:SettingsCard ContentAlignment="Vertical" Header="By action">
+                        <controls:SettingsCard.Description>
+                            <TextBlock Text="Switches every tool of a kind of action in every group; a mixed state shows as a filled square." TextWrapping="Wrap" />
+                        </controls:SettingsCard.Description>
+                        <ItemsControl ItemTemplate="{StaticResource McpActionTemplate}" ItemsSource="{x:Bind ViewModel.McpTools.Actions}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="24" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </controls:SettingsCard>
+                    <controls:SettingsCard
+                        HorizontalContentAlignment="Stretch"
+                        ContentAlignment="Vertical"
+                        Header="By tool">
+                        <ItemsControl HorizontalAlignment="Stretch" ItemTemplate="{StaticResource McpGroupTemplate}" ItemsSource="{x:Bind ViewModel.McpTools.Groups}" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>

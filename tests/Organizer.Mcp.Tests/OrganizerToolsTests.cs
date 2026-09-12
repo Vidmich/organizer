@@ -4,6 +4,7 @@ using ModelContextProtocol.Protocol;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
 using Organizer.Mcp.Resources;
+using Organizer.Mcp.Tools;
 
 namespace Organizer.Mcp.Tests;
 
@@ -96,6 +97,8 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         tools.Single(t => t.Name == "list_projects").ProtocolTool.Annotations!.ReadOnlyHint.Should().BeTrue();
         tools.Single(t => t.Name == "delete_project").ProtocolTool.Annotations!.DestructiveHint.Should().BeTrue();
         tools.Single(t => t.Name == "set_issue_status").ProtocolTool.Annotations!.DestructiveHint.Should().BeFalse();
+        McpToolCatalog.AllNames.Should().BeEquivalentTo(ExpectedTools, "the settings tree must list exactly the advertised tools");
+        McpToolCatalog.AllNames.Should().OnlyHaveUniqueItems();
     }
 
     [Fact]
