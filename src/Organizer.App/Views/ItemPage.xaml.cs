@@ -14,9 +14,9 @@ using Windows.System;
 namespace Organizer.App.Views;
 
 /// <summary>
-/// The item editor. Navigated to with the <see cref="Item"/> as parameter; the
-/// <see cref="ItemPageViewModel"/> lives as long as the page is on screen and vetoes leaving
-/// while it has unsaved changes (<see cref="INavigationGuard"/>).
+/// The item editor. Navigated to with the <see cref="Item"/> (or an <see cref="ItemDraft"/> for a
+/// new item) as parameter; the <see cref="ItemPageViewModel"/> lives as long as the page is on
+/// screen and vetoes leaving while it has unsaved changes (<see cref="INavigationGuard"/>).
 /// </summary>
 public sealed partial class ItemPage : Page, INavigationGuard
 {
@@ -39,18 +39,24 @@ public sealed partial class ItemPage : Page, INavigationGuard
 
     public bool HasUnsavedChanges => _viewModel is { IsDirty: true, IsDeleted: false };
 
-    public bool IsShowing(object target) => target is Item item && _viewModel is not null && _viewModel.IsSameItem(item);
+    public bool IsShowing(object target) => _viewModel is not null && target switch
+    {
+        Item item => _viewModel.IsSameItem(item),
+        ItemDraft draft => _viewModel.IsSameItem(draft.Template),
+        _ => false,
+    };
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        if (e.Parameter is not Item item)
-        {
-            throw new ArgumentException("ItemPage needs an Item as navigation parameter.", nameof(e));
-        }
-
         _logger = App.Current.Services.GetRequiredService<ILogger<ItemPage>>();
-        _viewModel = ActivatorUtilities.CreateInstance<ItemPageViewModel>(App.Current.Services, item);
+        _viewModel = e.Parameter switch
+        {
+            Item item => ActivatorUtilities.CreateInstance<ItemPageViewModel>(App.Current.Services, item),
+            ItemDraft draft => ActivatorUtilities.CreateInstance<ItemPageViewModel>(App.Current.Services, draft),
+            _ => throw new ArgumentException("ItemPage needs an Item or an ItemDraft as navigation parameter.", nameof(e)),
+        };
+
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.EditorFocusRequested += OnEditorFocusRequested;
         Owner.ContentFocusRequested += OnContentFocusRequested;

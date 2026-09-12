@@ -15,6 +15,12 @@ public interface INavigationGuard
     bool IsShowing(object target);
 }
 
+/// <summary>
+/// A new item that is being written but does not exist yet: the editor shows <see cref="Template"/>
+/// and creates it in <see cref="List"/> on the first save. Leaving the editor untouched creates nothing.
+/// </summary>
+public sealed record ItemDraft(ItemList List, Item Template);
+
 /// <summary>Drives the content frame on the right of the tree.</summary>
 public interface INavigationService
 {
@@ -24,6 +30,9 @@ public interface INavigationService
     void NavigateToList(ItemList list);
 
     void NavigateToItem(Item item);
+
+    /// <summary>Opens the item editor for a not-yet-created item (see <see cref="ItemDraft"/>).</summary>
+    void NavigateToDraft(ItemDraft draft);
 
     void NavigateToSettings();
 

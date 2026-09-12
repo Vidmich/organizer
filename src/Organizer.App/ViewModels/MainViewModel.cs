@@ -1041,37 +1041,60 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        bool fromPlaceholder = node is NewItemNodeVm;
-        Item? item = await CreateItemAsync(list.Model, Item.CreateFor(list.Model.Type), list.Noun);
-        if (item is null || (!fromPlaceholder && ReferenceEquals(_navigation.CurrentTarget, list.Model)))
-        {
-            // Cancelled, or the list page is showing: it selects the new row itself. The "+ New note"
-            // placeholder is gone once the item exists, so from there the new item is opened instead.
-            return;
-        }
-
-        list.IsExpanded = true;
-        SelectNode(list.FindItem(item));
+        await StartDraftAsync(list.Model, Item.CreateFor(list.Model.Type));
     });
 
     /// <summary>
-    /// Prompts for a title and creates <paramref name="template"/> in <paramref name="list"/>; used by the
-    /// tree (Ctrl+N) and by the list page's buttons. Returns null when the dialog was cancelled.
+    /// Opens the editor for a new item of <paramref name="template"/>'s kind in <paramref name="list"/>
+    /// with a default title ("Note #3") and the caret in the body; used by the tree (Ctrl+N, the
+    /// "+ New note" row) and by the list page's buttons. The item is created on the first save
+    /// (<see cref="CommitDraftAsync"/>); leaving the editor untouched creates nothing. The tree
+    /// selection stays where it is until then.
     /// </summary>
-    public async Task<Item?> CreateItemAsync(ItemList list, Item template, string noun)
+    public async Task StartDraftAsync(ItemList list, Item template)
     {
-        IOrganizerRepository repo = RequireRepository();
-        string? title = await _dialogs.PromptAsync($"New {noun} in '{list.Name}'", "Title", primaryText: "Create",
-            validate: text => string.IsNullOrWhiteSpace(text) ? "Enter a title." : null);
-        if (title is null)
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(template);
+        RequireRepository();
+        if (!await _navigation.ConfirmLeaveAsync())
         {
-            return null;
+            return;
         }
 
-        template.Title = title.Trim();
-        Item item = await repo.CreateItemAsync(list, template);
-        EnsureItemNode(list, item);
+        template.Title = ItemPageViewModel.DefaultTitle(template, list.NextId);
+        RequestContentFocus();
+        _navigation.NavigateToDraft(new ItemDraft(list, template));
+    }
+
+    /// <summary>
+    /// Creates a draft's item in its list (first save in the editor), adds and selects its tree node.
+    /// The editor keeps showing the same instance, so only the navigation target is retargeted.
+    /// </summary>
+    public async Task<Item> CommitDraftAsync(ItemList list, Item draft)
+    {
+        ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(draft);
+        IOrganizerRepository repo = RequireRepository();
+        Item item = await repo.CreateItemAsync(list, draft);
+
+        _suppressNavigation = true; // the page already shows the item; selecting its node must not re-navigate
+        try
+        {
+            ItemNodeVm? node = EnsureItemNode(list, item);
+            if (node is not null && !_leaveCheckPending)
+            {
+                // Not when the save was the answer to "Create 'Note #3'?" on the way to another node:
+                // that navigation is still pending and the selection already points where the user clicked.
+                SelectNode(node);
+            }
+        }
+        finally
+        {
+            _suppressNavigation = false;
+        }
+
         UpdateStatus();
+        _navigation.NavigateToItem(item); // same page and instance: just replaces the draft as the current target
         return item;
     }
 

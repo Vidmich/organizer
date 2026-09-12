@@ -39,7 +39,6 @@ public sealed partial class ListPage : Page, IFindTarget
         }
 
         _viewModel = ActivatorUtilities.CreateInstance<ListPageViewModel>(App.Current.Services, list);
-        _viewModel.RowFocusRequested += OnRowFocusRequested;
         _viewModel.SelectionClearRequested += OnSelectionClearRequested;
         Bindings.Update();
     }
@@ -49,7 +48,6 @@ public sealed partial class ListPage : Page, IFindTarget
         base.OnNavigatedFrom(e);
         if (_viewModel is not null)
         {
-            _viewModel.RowFocusRequested -= OnRowFocusRequested;
             _viewModel.SelectionClearRequested -= OnSelectionClearRequested;
             _viewModel.Dispose();
         }
@@ -120,19 +118,6 @@ public sealed partial class ListPage : Page, IFindTarget
         FilterBox.Focus(FocusState.Keyboard);
         FilterBox.SelectAll();
         return true;
-    }
-
-    private void OnRowFocusRequested(object? sender, ItemRowVm row)
-    {
-        RowsView.SelectedItem = row;
-        RowsView.ScrollIntoView(row);
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
-        {
-            if (RowsView.ContainerFromItem(row) is Control container)
-            {
-                container.Focus(FocusState.Programmatic);
-            }
-        });
     }
 
     private void OnSelectionClearRequested(object? sender, EventArgs e) => RowsView.SelectedItems.Clear();

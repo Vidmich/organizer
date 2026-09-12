@@ -38,6 +38,12 @@ public sealed class NavigationService : INavigationService
         Navigate(typeof(ItemPage), item, item);
     }
 
+    public void NavigateToDraft(ItemDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        Navigate(typeof(ItemPage), draft, draft);
+    }
+
     public bool IsCurrent(object? target) =>
         target is not null && (ReferenceEquals(CurrentTarget, target) || (_frame?.Content is INavigationGuard page && page.IsShowing(target)));
 
@@ -74,6 +80,9 @@ public sealed class NavigationService : INavigationService
                     break;
                 case Item item:
                     NavigateToItem(item);
+                    break;
+                case ItemDraft draft:
+                    NavigateToDraft(draft);
                     break;
                 case SettingsTarget:
                     NavigateToSettings();

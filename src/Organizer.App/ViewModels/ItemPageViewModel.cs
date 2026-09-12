@@ -43,6 +43,10 @@ public sealed class MilestoneOption
 /// dirty tracking, save / autosave, the debounced Markdown preview, and the reaction to changes
 /// that reach the item from elsewhere (tree rename, MCP, another program editing the file).
 /// Disposed when the page is navigated away from.
+/// <para>
+/// For an <see cref="ItemDraft"/> the editor opens on a not-yet-created item with a default title
+/// ("Note #3"); the first save creates it in the list, and leaving without changes creates nothing.
+/// </para>
 /// </summary>
 public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 {
@@ -61,6 +65,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _previewCts;
     private CancellationTokenSource? _autosaveCts;
     private Item? _replacement;
+    private ItemList? _draftList;
     private string _projectName = "";
     private string _listName = "";
     private string _listPath = "";
@@ -78,8 +83,35 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         IDialogService dialogs,
         IUiDispatcher dispatcher,
         ILogger<ItemPageViewModel> logger)
+        : this(item, draftList: null, owner, workspace, settings, dialogs, dispatcher, logger)
+    {
+    }
+
+    public ItemPageViewModel(
+        ItemDraft draft,
+        MainViewModel owner,
+        IWorkspaceService workspace,
+        ISettingsService settings,
+        IDialogService dialogs,
+        IUiDispatcher dispatcher,
+        ILogger<ItemPageViewModel> logger)
+        : this((draft ?? throw new ArgumentNullException(nameof(draft))).Template, draft.List, owner, workspace, settings, dialogs, dispatcher, logger)
+    {
+    }
+
+    private ItemPageViewModel(
+        Item item,
+        ItemList? draftList,
+        MainViewModel owner,
+        IWorkspaceService workspace,
+        ISettingsService settings,
+        IDialogService dialogs,
+        IUiDispatcher dispatcher,
+        ILogger<ItemPageViewModel> logger)
     {
         Model = item ?? throw new ArgumentNullException(nameof(item));
+        _draftList = draftList;
+        IsDraft = draftList is not null;
         _owner = owner;
         _settings = settings;
         _dialogs = dialogs;
@@ -107,6 +139,18 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>The item being edited. Replaced by <see cref="Rebind"/> after an external reload.</summary>
     public Item Model { get; private set; }
 
+    /// <summary>The list the item belongs to, or will be created in while it is a draft.</summary>
+    private ItemList? CurrentList => _draftList ?? Model.List;
+
+    /// <summary>"Note #3" / "Milestone #7": the title a new item starts with.</summary>
+    public static string DefaultTitle(Item template, int id) => template switch
+    {
+        Issue => $"Issue #{id}",
+        TaskItem { IsMilestone: true } => $"Milestone #{id}",
+        TaskItem => $"Task #{id}",
+        _ => $"Note #{id}",
+    };
+
     public bool IsIssue => Model is Issue;
 
     public bool IsTask => Model is TaskItem;
@@ -129,8 +173,8 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>Folder the preview resolves relative links and images against (the list folder, remembered across a delete).</summary>
     public string BaseFolder => _listPath;
 
-    /// <summary><c>organizer://Project/List/12</c>.</summary>
-    public string Link => Model.List is null
+    /// <summary><c>organizer://Project/List/12</c>; empty while the item is a draft.</summary>
+    public string Link => Model.List is null || IsDraft
         ? ""
         : $"organizer://{Uri.EscapeDataString(Model.List.Project.Name)}/{Uri.EscapeDataString(Model.List.Name)}/{Model.Id}";
 
@@ -206,11 +250,22 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>The item no longer exists on disk; nothing can be saved any more.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable))]
+    [NotifyPropertyChangedFor(nameof(CanDelete))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
     public partial bool IsDeleted { get; set; }
 
+    /// <summary>The item has not been created yet (see <see cref="ItemDraft"/>); the first save creates it.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDelete))]
+    [NotifyPropertyChangedFor(nameof(Link))]
+    [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    public partial bool IsDraft { get; private set; }
+
     public bool IsEditable => !IsDeleted;
+
+    /// <summary>A draft has no file to delete; leaving it untouched discards it.</summary>
+    public bool CanDelete => IsEditable && !IsDraft;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
@@ -307,7 +362,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>Re-reads the parts that the store owns (timestamps, path, glyph, breadcrumb).</summary>
     private void RefreshInfo()
     {
-        if (Model.List is { } list)
+        if (CurrentList is { } list)
         {
             // Remembered so the item can be found again after it was detached (deleted, reloaded).
             _projectName = list.Project.Name;
@@ -316,9 +371,19 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
 
         Glyph = TreeGlyphs.ForItem(Model);
-        Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{Model.List.Project.Name} / {Model.List.Name} · #{Model.Id}";
-        CreatedText = $"Created {ListOptions.Relative(Model.Created)} ({ListOptions.Exact(Model.Created)})";
-        UpdatedText = $"Updated {ListOptions.Relative(Model.Updated)} ({ListOptions.Exact(Model.Updated)})";
+        if (IsDraft)
+        {
+            Breadcrumb = $"{_projectName} / {_listName} · new {Noun}";
+            CreatedText = "Not saved yet";
+            UpdatedText = "Saving creates the file";
+        }
+        else
+        {
+            Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{Model.List.Project.Name} / {Model.List.Name} · #{Model.Id}";
+            CreatedText = $"Created {ListOptions.Relative(Model.Created)} ({ListOptions.Exact(Model.Created)})";
+            UpdatedText = $"Updated {ListOptions.Relative(Model.Updated)} ({ListOptions.Exact(Model.Updated)})";
+        }
+
         FilePath = Model.FilePath;
         FileName = Model.FilePath.Length == 0 ? "" : Path.GetFileName(Model.FilePath);
         OnPropertyChanged(nameof(Link));
@@ -329,9 +394,9 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     {
         MilestoneOptions.Clear();
         MilestoneOptions.Add(new MilestoneOption(null));
-        if (Model.List is not null)
+        if (CurrentList is { } list)
         {
-            foreach (TaskItem milestone in Model.List.Items.OfType<TaskItem>()
+            foreach (TaskItem milestone in list.Items.OfType<TaskItem>()
                 .Where(t => t.IsMilestone && t.Id != Model.Id)
                 .OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(t => t.Id))
@@ -573,7 +638,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanSave))]
     private Task Save() => SaveAsync();
 
-    /// <summary>Writes the editor's fields to the file. Returns true when the item is clean afterwards.</summary>
+    /// <summary>
+    /// Writes the editor's fields to the file (a draft is created in its list first, see
+    /// <see cref="MainViewModel.CommitDraftAsync"/>). Returns true when the item is clean afterwards.
+    /// </summary>
     public async Task<bool> SaveAsync()
     {
         if (!CanSave || _repository is null)
@@ -587,7 +655,24 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         try
         {
             ApplyToModel();
-            await _repository.SaveItemAsync(Model);
+            if (_draftList is { } draftList)
+            {
+                string defaultTitle = DefaultTitle(Model, draftList.NextId);
+                await _owner.CommitDraftAsync(draftList, Model);
+                _draftList = null;
+                IsDraft = false;
+                if (Model.Title == defaultTitle && Model.Title != DefaultTitle(Model, Model.Id))
+                {
+                    // Someone else took the id the default title was made for; keep it truthful.
+                    Model.Title = DefaultTitle(Model, Model.Id);
+                    await _repository.SaveItemAsync(Model);
+                }
+            }
+            else
+            {
+                await _repository.SaveItemAsync(Model);
+            }
+
             HasExternalChange = false;
             _replacement = null;
             RefreshInfo();
@@ -624,7 +709,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
 
         string name = Title.Trim().Length == 0 ? $"#{Model.Id}" : Title.Trim();
-        switch (await _dialogs.AskSaveAsync($"Save changes to '{name}'?", $"The {Noun} has unsaved changes."))
+        (string question, string detail) = IsDraft
+            ? ($"Create '{name}'?", $"The new {Noun} has not been saved yet.")
+            : ($"Save changes to '{name}'?", $"The {Noun} has unsaved changes.");
+        switch (await _dialogs.AskSaveAsync(question, detail))
         {
             case SaveChoice.Save:
                 return await SaveAsync();
@@ -638,7 +726,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
     // ----- commands -----------------------------------------------------------------------------
 
-    [RelayCommand(CanExecute = nameof(IsEditable))]
+    [RelayCommand(CanExecute = nameof(CanDelete))]
     private Task Delete() => _owner.DeleteItemAsync(Model);
 
     [RelayCommand]
@@ -711,7 +799,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         Suggest(ProjectItems().SelectMany(i => i.Tags), Tags, text);
 
     private IEnumerable<Item> ProjectItems() =>
-        Model.List?.Project.Lists.SelectMany(l => l.Items) ?? [];
+        CurrentList?.Project.Lists.SelectMany(l => l.Items) ?? [];
 
     private static IReadOnlyList<string> Suggest(IEnumerable<string> pool, IEnumerable<string> chosen, string text)
     {
@@ -764,10 +852,15 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
                 return;
 
-            case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, Model.List?.Project):
-            case ChangeKind.ListRenamed when ReferenceEquals(e.List, Model.List):
-            case ChangeKind.ListMoved when ReferenceEquals(e.List, Model.List):
+            case ChangeKind.ProjectRenamed when ReferenceEquals(e.Project, CurrentList?.Project):
+            case ChangeKind.ListRenamed when ReferenceEquals(e.List, CurrentList):
+            case ChangeKind.ListMoved when ReferenceEquals(e.List, CurrentList):
                 RefreshInfo();
+                return;
+
+            case ChangeKind.ListRemoved when IsDraft && ReferenceEquals(e.List, _draftList):
+            case ChangeKind.ProjectRemoved when IsDraft && ReferenceEquals(e.Project, _draftList?.Project):
+                MarkDeleted($"The list this {Noun} was going to be created in is gone. The editor is read-only.");
                 return;
 
             case ChangeKind.ItemChanged when ReferenceEquals(e.Item, Model):
@@ -800,7 +893,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 return;
         }
 
-        if (IsTask && e.List is not null && ReferenceEquals(e.List, Model.List)
+        if (IsTask && e.List is not null && ReferenceEquals(e.List, CurrentList)
             && e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemChanged or ChangeKind.ItemRemoved or ChangeKind.ItemMoved)
         {
             RefreshMilestoneOptions();
@@ -844,6 +937,24 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
         Project? project = _repository.FindProject(_projectName);
         ItemList? list = project is null ? null : _repository.FindList(project, _listName);
+        if (IsDraft)
+        {
+            // Nothing of the draft is on disk; it only needs its list to still exist (possibly a reloaded instance).
+            if (list is null)
+            {
+                MarkDeleted($"The list this {Noun} was going to be created in is gone. The editor is read-only.");
+            }
+            else
+            {
+                _draftList = list;
+                IsDeleted = false;
+                RefreshInfo();
+                RefreshMilestoneOptions();
+            }
+
+            return;
+        }
+
         Item? current = list is null ? null : _repository.FindItem(list, Model.Id);
         if (current is null)
         {

@@ -173,9 +173,6 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     public IReadOnlyList<TaskRowVm> Milestones =>
         _rows.Values.OfType<TaskRowVm>().Where(r => r.Model.IsMilestone).OrderBy(r => r.Model.Order).ThenBy(r => r.Id).ToArray();
 
-    /// <summary>Raised when the page should select, reveal and focus a row (after creating an item).</summary>
-    public event EventHandler<ItemRowVm>? RowFocusRequested;
-
     /// <summary>Raised when the page should clear the ListView selection.</summary>
     public event EventHandler? SelectionClearRequested;
 
@@ -618,26 +615,8 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task NewMilestone() => CreateAsync(new TaskItem { IsMilestone = true }, "milestone");
 
-    private Task CreateAsync(Item template, string noun) => RunAsync($"Create {noun}", async () =>
-    {
-        Item? item = await _owner.CreateItemAsync(List, template, noun);
-        if (item is null || _disposed)
-        {
-            return;
-        }
-
-        ItemRowVm row = EnsureRow(item);
-        ApplyView(reset: false);
-        if (!Rows.Contains(row))
-        {
-            // Hidden by the current filter: show everything so the new row is visible.
-            FilterText = "";
-            StatusFilterIndex = 0;
-            HideCompleted = false;
-        }
-
-        RowFocusRequested?.Invoke(this, row);
-    });
+    /// <summary>Opens the editor for a new item; the page is left, the item shows up here once it is saved.</summary>
+    private Task CreateAsync(Item template, string noun) => RunAsync($"Create {noun}", () => _owner.StartDraftAsync(List, template));
 
     /// <summary>Enter / double-click: selects the item in the tree, which opens its page.</summary>
     [RelayCommand]
