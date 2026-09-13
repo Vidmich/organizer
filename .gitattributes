@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Test fixtures are compared byte-for-byte against serializer output, which emits LF unless the
+# input had CRLF; keep them exactly as committed (crlf.md deliberately uses CRLF).
+tests/**/Samples/** -text
