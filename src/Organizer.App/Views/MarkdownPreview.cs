@@ -363,12 +363,12 @@ public sealed partial class MarkdownPreview : UserControl
         <style>
         :root {
           --fg: #1b1b1b; --fg2: #5c5c5c; --link: #005fb8; --border: #e0e0e0; --code-bg: #ebebeb;
-          --quote: #8a8a8a; --table-alt: #f7f7f7; --mark: #fff3a3; --active: rgba(0, 95, 184, 0.06);
+          --quote: #8a8a8a; --table-alt: #f7f7f7; --mark: #fff3a3; --active: rgba(0, 95, 184, 0.06); --md: #a0a0a0;
         }
         html[data-theme="dark"] {
           color-scheme: dark;
           --fg: #f0f0f0; --fg2: #a6a6a6; --link: #4cc2ff; --border: #3a3a3a; --code-bg: #333333;
-          --quote: #8a8a8a; --table-alt: #262626; --mark: #6b5d1a; --active: rgba(76, 194, 255, 0.08);
+          --quote: #8a8a8a; --table-alt: #262626; --mark: #6b5d1a; --active: rgba(76, 194, 255, 0.08); --md: #7c7c7c;
         }
         html, body { background: transparent; margin: 0; }
         body {
@@ -402,24 +402,31 @@ public sealed partial class MarkdownPreview : UserControl
         .footnotes { font-size: 0.9em; color: var(--fg2); }
         .empty { color: var(--fg2); font-style: italic; }
 
-        /* The block being edited: its raw Markdown in a text area that grows with its content. */
-        textarea.unit {
-          display: block; width: 100%; box-sizing: border-box; margin: 0 0 0.9em; padding: 2px 8px 2px 6px;
-          border: 0; border-left: 2px solid var(--link); border-radius: 0 4px 4px 0; background: var(--active);
-          color: var(--fg); font: inherit; line-height: inherit; resize: none; overflow: hidden; outline: none;
+        /* The block being edited: its raw Markdown in a text area that grows with its content. The text is drawn by a
+           layer behind the text area, which shows only its caret, so that the Markdown markers can be dimmed. */
+        .edit {
+          position: relative; margin: 0 0 0.9em; border-left: 2px solid var(--link); border-radius: 0 4px 4px 0; background: var(--active);
           white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word;
         }
-        textarea.unit.h1, textarea.unit.h2, textarea.unit.h3, textarea.unit.h4, textarea.unit.h5, textarea.unit.h6 {
+        .edit > * {
+          display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 2px 8px 2px 6px; border: 0;
+          font: inherit; line-height: inherit; white-space: inherit; word-wrap: inherit; overflow-wrap: inherit;
+        }
+        .edit > .layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--fg); }
+        .edit > textarea { position: relative; background: transparent; color: transparent; caret-color: var(--fg); resize: none; overflow: hidden; outline: none; }
+        .edit .md { color: var(--md); }
+        .edit.h1, .edit.h2, .edit.h3, .edit.h4, .edit.h5, .edit.h6 {
           font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 600; line-height: 1.3; margin: 1.4em 0 0.5em;
         }
-        textarea.unit.h1 { font-size: 1.7em; } textarea.unit.h2 { font-size: 1.4em; } textarea.unit.h3 { font-size: 1.2em; } textarea.unit.h4 { font-size: 1.05em; }
-        textarea.unit.mono { font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; font-size: 0.92em; }
-        textarea.unit.pre { padding: 10px 12px; background: var(--code-bg); border-radius: 6px; border-left-width: 2px; }
-        textarea.unit.hr { margin: 1.4em 0; }
-        li > textarea.unit { margin: 0; }
+        .edit.h1 { font-size: 1.7em; } .edit.h2 { font-size: 1.4em; } .edit.h3 { font-size: 1.2em; } .edit.h4 { font-size: 1.05em; }
+        .edit.mono { font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace; font-size: 0.92em; }
+        .edit.pre { background: var(--code-bg); border-radius: 6px; }
+        .edit.pre > * { padding: 10px 12px; }
+        .edit.hr { margin: 1.4em 0; }
+        li > .edit { margin: 0; }
         li.editing { list-style: none; margin-left: -1.6em; }
         li.editing.task-list-item { margin-left: -1.6em; }
-        blockquote > textarea.unit { color: var(--fg); }
+        blockquote > .edit { color: var(--fg); }
         #mirror { position: absolute; top: 0; left: -10000px; visibility: hidden; white-space: pre-wrap; word-wrap: break-word; overflow-wrap: break-word; box-sizing: border-box; }
         </style>
         </head>
@@ -437,8 +444,9 @@ public sealed partial class MarkdownPreview : UserControl
           let token = 0;
           let lines = [];          // the source lines; kept current by the page while a block is being edited
           let domLineCount = 0;    // lines.length when the blocks on screen were rendered
-          let shiftFrom = -1;      // blocks after this line are stale by (lines.length - domLineCount) until the next render
-          let edit = null;         // { start, after, ta, initial, original, pushedBlank }
+          let shiftS = Infinity;   // blocks on screen starting at this line or later are stale by (lines.length - domLineCount) until the next render
+          let shiftE = Infinity;   // ... and so are blocks ending at this line or later (the block that grew keeps its first line)
+          let edit = null;         // { start, after, box, ta, layer, initial, original, insertedBefore, insertedAfter, sent }
           let needsRefresh = false; // a block was changed and left; the next render from the editor is applied even while editing
           let moving = false;      // the text area is being re-mounted: not a real blur
 
@@ -492,7 +500,7 @@ public sealed partial class MarkdownPreview : UserControl
             content.innerHTML = html.length ? html : placeholder();
             lines = source.length ? source.split('\n') : [];
             domLineCount = lines.length;
-            shiftFrom = -1;
+            shiftS = shiftE = Infinity;
             needsRefresh = false;
             applyCheckboxes();
           }
@@ -531,8 +539,8 @@ public sealed partial class MarkdownPreview : UserControl
           function lineRange(leaf) {
             let s = +leaf.dataset.line, e = +leaf.dataset.lineEnd;
             const d = delta();
-            if (s > shiftFrom) { s += d; }
-            if (e >= shiftFrom) { e += d; }
+            if (s >= shiftS) { s += d; }
+            if (e >= shiftE) { e += d; }
             return { s: Math.max(0, Math.min(s, lines.length)), e: Math.max(-1, Math.min(e, lines.length - 1)) };
           }
 
@@ -556,49 +564,84 @@ public sealed partial class MarkdownPreview : UserControl
             const range = lineRange(leaf);
             const el = unitElement(leaf);
             const text = lines.slice(range.s, range.e + 1).join('\n');
-            const ta = createTextarea(text, classFor(el));
-            edit = { start: range.s, after: lines.length - (range.e + 1), ta: ta, initial: text, original: el, pushedBlank: false };
-            mount(ta, el);
-            placeCaret(ta, caret, leaf);
+            const ed = createEditor(text, classFor(el));
+            edit = { start: range.s, after: lines.length - (range.e + 1), box: ed.box, ta: ed.ta, layer: ed.layer, initial: text, original: el, insertedBefore: 0, insertedAfter: 0, sent: false };
+            mount(ed.box, el);
+            placeCaret(ed.ta, caret, leaf);
           }
 
-          function openTail() {
+          // A new, empty block whose first line is `at`; blank lines keep it apart from its neighbours.
+          function openNew(at) {
             if (!canEdit()) { return; }
-            commit();
+            const before = lines.slice(0, at), tail = lines.slice(at);
+            const insertedBefore = before.length && before[before.length - 1].trim() !== '' ? 1 : 0;
+            const insertedAfter = tail.length && tail[0].trim() !== '' ? 1 : 0;
+            lines = before.concat(insertedBefore ? [''] : [], insertedAfter ? [''] : [], tail);
+            shiftS = Math.min(shiftS, at);
+            shiftE = Math.min(shiftE, at);
+            openBlank(at + insertedBefore, tail.length + insertedAfter, insertedBefore, insertedAfter, false, null);
+          }
+
+          // An empty block at line `start` with `after` lines behind it, placed where its lines fall among the blocks on
+          // screen; after `afterEl` instead while the block just left is still on screen (its rendering is on its way).
+          function openBlank(start, after, insertedBefore, insertedAfter, sent, afterEl) {
             const empty = content.querySelector('p.empty');
             if (empty) { empty.remove(); }
-            let pushedBlank = false;
-            if (lines.length && lines[lines.length - 1].trim() !== '') { lines.push(''); pushedBlank = true; }
-            const ta = createTextarea('', '');
-            edit = { start: lines.length, after: 0, ta: ta, initial: '', original: null, pushedBlank: pushedBlank };
-            content.appendChild(ta);
-            autosize(ta);
-            focusTextarea(ta);
+            const ed = createEditor('', '');
+            edit = { start: start, after: after, box: ed.box, ta: ed.ta, layer: ed.layer, initial: '', original: null, insertedBefore: insertedBefore, insertedAfter: insertedAfter, sent: sent };
+            if (afterEl && afterEl.isConnected) { afterEl.after(ed.box); } else { placeBlank(ed.box, start); }
+            autosize(ed.ta);
+            focusTextarea(ed.ta);
           }
 
-          function createTextarea(text, cls) {
+          // Puts the text area of an empty block among the blocks on screen, where line `start` falls.
+          function placeBlank(box, start) {
+            const all = leaves();
+            const next = all.find(function (el) { return lineRange(el).s >= start; });
+            const prev = all.filter(function (el) { return lineRange(el).e < start; }).pop();
+            const target = next ? topLevel(unitElement(next)) : null;
+            if (target && prev && target.contains(prev)) {
+              unitElement(prev).after(box); // between two items of one list: under the first until the next render
+              needsRefresh = true;
+            } else {
+              content.insertBefore(box, target);
+            }
+          }
+
+          function topLevel(el) {
+            while (el.parentElement && el.parentElement !== content) { el = el.parentElement; }
+            return el;
+          }
+
+          function createEditor(text, cls) {
+            const box = document.createElement('div');
+            box.className = 'edit ' + cls;
+            const layer = document.createElement('div');
+            layer.className = 'layer';
             const ta = document.createElement('textarea');
-            ta.className = 'unit ' + cls;
             ta.spellcheck = !!mode.spellCheck;
             ta.rows = 1;
             ta.value = text;
             ta.addEventListener('input', onInput);
             ta.addEventListener('blur', function () { if (!moving) { commit(); } });
             ta.addEventListener('keydown', onKeyDown);
-            return ta;
+            box.appendChild(layer);
+            box.appendChild(ta);
+            paint(ta, layer);
+            return { box: box, ta: ta, layer: layer };
           }
 
-          function mount(ta, el) {
-            el.replaceWith(ta);
-            const li = ta.closest('li');
+          function mount(box, el) {
+            el.replaceWith(box);
+            const li = box.closest('li');
             if (li) { li.classList.add('editing'); }
-            autosize(ta);
+            autosize(box.lastElementChild);
           }
 
-          function unmount(ta, original) {
-            const li = ta.closest('li');
+          function unmount(box, original) {
+            const li = box.closest('li');
             if (li) { li.classList.remove('editing'); }
-            if (original) { ta.replaceWith(original); } else { ta.remove(); }
+            if (original) { box.replaceWith(original); } else { box.remove(); }
           }
 
           function focusTextarea(ta) {
@@ -613,7 +656,9 @@ public sealed partial class MarkdownPreview : UserControl
           }
 
           function onInput(e) {
+            edit.sent = true;
             syncLines();
+            paint(edit.ta, edit.layer);
             autosize(e.target);
             send(false);
           }
@@ -624,21 +669,51 @@ public sealed partial class MarkdownPreview : UserControl
             const current = edit;
             edit = null;
             const changed = current.ta.value !== current.initial;
-            unmount(current.ta, current.original);
+            unmount(current.box, current.original);
             if (changed) {
-              shiftFrom = current.start;
+              shiftS = Math.min(shiftS, current.start + 1);
+              shiftE = Math.min(shiftE, current.start);
               needsRefresh = true;
               send(true);
-            } else if (current.pushedBlank) {
-              lines.pop();
+            } else {
+              if (!current.original) { // a new block that stayed empty: its line and the blank lines around it go
+                lines = lines.slice(0, current.start - current.insertedBefore).concat(lines.slice(lines.length - current.after + current.insertedAfter));
+              }
+              if (!needsRefresh) { shiftS = shiftE = Infinity; }
+              if (current.sent) { send(true); } // the editor saw what was typed and deleted, or the blank lines
             }
             if (!content.childElementCount) { content.innerHTML = placeholder(); }
+          }
+
+          // Enter on an empty line finishes the block: it is rendered again and a new block is opened where the caret was.
+          function finishOnEmptyLine(ta) {
+            if (ta.selectionStart !== ta.selectionEnd || edit.box.classList.contains('pre')) { return false; }
+            const b = lineBounds(ta);
+            if (ta.value.substring(b.from, b.to).trim() !== '') { return false; }
+            if (ta.value.trim() !== '') { finishBlock(ta, b); }
+            return true; // an empty block gains nothing from more empty lines
+          }
+
+          function finishBlock(ta, b) {
+            const value = ta.value;
+            const k = (value.substring(0, b.from).match(/\n/g) || []).length; // the empty line's index within the block
+            const rest = b.to < value.length ? value.substring(b.to + 1).split('\n') : null; // the block's lines below it
+            const tail = edit.after ? lines.slice(lines.length - edit.after) : [];
+            const following = rest ? rest[0] : tail[0];
+            const insertedAfter = following !== undefined && following.trim() !== '' ? 1 : 0;
+            if (insertedAfter) { ta.value = value.substring(0, b.to) + '\n' + value.substring(b.to); }
+            syncLines();
+            const start = edit.start + k + 1;
+            const after = edit.after + insertedAfter + (rest ? rest.length : 0);
+            const original = edit.original;
+            commit();
+            openBlank(start, after, rest ? 0 : 1, insertedAfter, needsRefresh, needsRefresh ? original : null);
           }
 
           function discardEdit() {
             const current = edit;
             edit = null;
-            unmount(current.ta, current.original);
+            unmount(current.box, current.original);
           }
 
           // A fresh rendering arrived while a block is being edited: keep the text area, in its place in the new blocks.
@@ -655,13 +730,12 @@ public sealed partial class MarkdownPreview : UserControl
             if (hit.length) {
               current.original = hit[0];
               hit.slice(1).forEach(function (el) { el.remove(); });
-              mount(ta, hit[0]);
+              mount(current.box, hit[0]);
             } else {
               const empty = content.querySelector('p.empty');
               if (empty) { empty.remove(); }
               current.original = null;
-              const next = Array.from(content.children).find(function (el) { return +el.dataset.line > current.start; });
-              content.insertBefore(ta, next || null);
+              placeBlank(current.box, current.start);
               autosize(ta);
             }
             ta.focus({ preventScroll: true });
@@ -742,7 +816,7 @@ public sealed partial class MarkdownPreview : UserControl
               e.preventDefault();
               if (e.shiftKey) { outdent(ta); } else { indent(ta); }
             } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-              if (continueList(ta)) { e.preventDefault(); }
+              if (continueList(ta) || finishOnEmptyLine(ta)) { e.preventDefault(); }
             } else if (e.ctrlKey && !e.altKey && (e.key === 'b' || e.key === 'B')) {
               e.preventDefault();
               wrap(ta, '**');
@@ -819,9 +893,9 @@ public sealed partial class MarkdownPreview : UserControl
             }
           }
 
-          // Enter inside a list item starts the next item; Enter on an empty item ends the list.
+          // Enter inside a list item starts the next item; Enter on an empty item ends the list, and the block with it.
           function continueList(ta) {
-            if (ta.selectionStart !== ta.selectionEnd) { return false; }
+            if (ta.selectionStart !== ta.selectionEnd || edit.box.classList.contains('pre')) { return false; }
             const b = lineBounds(ta);
             const line = ta.value.substring(b.from, b.to);
             const m = /^(\s*)([-*+]|\d+)([.)]?)(\s+)(\[[ xX]\]\s+)?/.exec(line);
@@ -829,6 +903,7 @@ public sealed partial class MarkdownPreview : UserControl
             if (line.trimEnd() === m[0].trimEnd()) {
               ta.setSelectionRange(b.from, b.to);
               insertText(ta, '');
+              if (ta.value.trim() !== '') { finishBlock(ta, lineBounds(ta)); }
               return true;
             }
             const marker = m[3] ? (parseInt(m[2], 10) + 1) + m[3] : m[2];
@@ -838,14 +913,14 @@ public sealed partial class MarkdownPreview : UserControl
 
           // Up from the first line / Down from the last line: the neighbouring block.
           function moveTo(direction) {
-            const ta = edit.ta;
-            const all = Array.from(content.querySelectorAll('[data-line], textarea.unit')).filter(function (el) {
-              return el === ta || !el.querySelector('[data-line]');
+            const box = edit.box;
+            const all = Array.from(content.querySelectorAll('[data-line], div.edit')).filter(function (el) {
+              return el === box || !el.querySelector('[data-line]');
             });
-            const index = all.indexOf(ta);
+            const index = all.indexOf(box);
             let target = null;
             for (let i = index + direction; i >= 0 && i < all.length; i += direction) {
-              if (all[i] !== ta && !all[i].contains(ta)) { target = all[i]; break; }
+              if (all[i] !== box && !all[i].contains(box)) { target = all[i]; break; }
             }
             if (!target) { return; }
             openAt(target, direction < 0 ? 'end' : 'start');
@@ -854,7 +929,7 @@ public sealed partial class MarkdownPreview : UserControl
           function focusFirst() {
             if (!canEdit() || edit) { return; }
             const first = leaves()[0];
-            if (first) { openAt(first, 'start'); } else { openTail(); }
+            if (first) { openAt(first, 'start'); } else { openNew(lines.length); }
           }
 
           // ----- clicks -----
@@ -890,7 +965,7 @@ public sealed partial class MarkdownPreview : UserControl
               return;
             }
             const near = nearestLeaf(y, hit || content);
-            if (near) { openAt(near.leaf, near.caret); } else { openTail(); }
+            if (near) { openAt(near.leaf, near.caret); } else { openNew(lines.length); }
           }
 
           // A click between blocks: the block above it (below the last block of the document: a new one).
@@ -917,6 +992,56 @@ public sealed partial class MarkdownPreview : UserControl
             if (toggled === line) { return; }
             lines[range.s] = toggled;
             send(true);
+          }
+
+          // ----- markers -----
+          // The layer behind the text area: the same text, Markdown markers dimmed.
+          function paint(ta, layer) {
+            layer.innerHTML = highlight(ta.value) + '\n';
+          }
+
+          function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+          function md(s) { return '<span class="md">' + esc(s) + '</span>'; }
+
+          const fenceLine = /^\s*(```|~~~)/;
+          const ruleLine = /^\s*([-*_])(\s*\1){2,}\s*$/;
+          const setextLine = /^\s*=+\s*$/;
+          const delimiterLine = /^\s*\|?(\s*:?-+:?\s*\|)*\s*:?-+:?\s*\|?\s*$/;
+          const prefixMarker = /^\s*(?:>\s?|#{1,6}(?=\s|$)\s*|[-*+](?=\s)\s*(?:\[[ xX]\](?=\s)\s*)?|\d+[.)](?=\s)\s*)/;
+          const inlineMarker = /(\\[^\n])|(`+)([\s\S]*?)\2(?!`)|(!?\[)([^\]\n]*)(\]\([^)\n]*\)|\]\[[^\]\n]*\])|\*{1,3}|(?<![A-Za-z0-9])_{1,3}|_{1,3}(?![A-Za-z0-9])|~{1,2}|==|\||`+/g;
+
+          function highlight(text) {
+            return text.split('\n').map(highlightLine).join('\n');
+          }
+
+          function highlightLine(line) {
+            if (fenceLine.test(line) || ruleLine.test(line) || setextLine.test(line) || delimiterLine.test(line)) { return md(line); }
+            let out = '', rest = line, m;
+            while ((m = prefixMarker.exec(rest))) {
+              out += md(m[0]);
+              rest = rest.substring(m[0].length);
+              if (m[0].trimStart()[0] === '#') { break; }
+            }
+            return out + highlightInline(rest);
+          }
+
+          function highlightInline(text) {
+            const re = new RegExp(inlineMarker.source, 'g');
+            let out = '', last = 0, m;
+            while ((m = re.exec(text))) {
+              out += esc(text.substring(last, m.index));
+              last = m.index + m[0].length;
+              if (m[1]) {
+                out += esc(m[1]);
+              } else if (m[2]) {
+                out += md(m[2]) + esc(m[3]) + md(m[2]);
+              } else if (m[4]) {
+                out += md(m[4]) + highlightInline(m[5]) + md(m[6]);
+              } else {
+                out += md(m[0]);
+              }
+            }
+            return out + esc(text.substring(last));
           }
 
           host.postMessage('ready');
