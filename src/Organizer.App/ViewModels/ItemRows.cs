@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using Organizer.App.Services;
+using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 
@@ -210,12 +211,19 @@ public sealed partial class TaskRowVm : ItemRowVm
     [ObservableProperty]
     public partial Thickness Indent { get; set; }
 
-    /// <summary>Milestone progress in percent (done/total of the child tasks).</summary>
+    /// <summary>Progress in percent: of the child tasks for a milestone, of the sub-tasks otherwise.</summary>
     [ObservableProperty]
     public partial double Progress { get; set; }
 
     [ObservableProperty]
     public partial string ProgressText { get; set; } = "";
+
+    /// <summary>The progress column is filled: a milestone, or a task with sub-tasks.</summary>
+    [ObservableProperty]
+    public partial bool ShowsProgress { get; set; }
+
+    /// <summary>The checkbox items of the body (<see cref="Checklist"/>), shown as rows under this one. Instances are kept across refreshes.</summary>
+    public List<SubTaskRowVm> SubTasks { get; } = [];
 
     /// <summary>False for a milestone with tasks: its Done follows them (see <see cref="MilestoneState"/>).</summary>
     [ObservableProperty]
@@ -262,11 +270,54 @@ public sealed partial class TaskRowVm : ItemRowVm
         Edit(i => ((TaskItem)i).Priority = newValue.Value, "Change priority");
     }
 
+    /// <summary>Milestone progress: its child tasks.</summary>
     public void SetProgress(int done, int total)
     {
         Progress = total == 0 ? 0 : 100.0 * done / total;
         ProgressText = total == 0 ? "No tasks" : $"{done}/{total}";
+        ShowsProgress = true;
         CanToggleDone = total == 0;
+    }
+
+    /// <summary>Ticks or clears one sub-task in the body and saves the task.</summary>
+    internal void SetSubTaskDone(SubTaskRowVm subTask, bool done)
+    {
+        string body = Checklist.SetDone(Model.Body, subTask.Line, done);
+        if (body == Model.Body)
+        {
+            return;
+        }
+
+        Edit(i => i.Body = body, done ? "Tick sub-task" : "Untick sub-task");
+    }
+
+    private void RefreshSubTasks()
+    {
+        IReadOnlyList<ChecklistItem> items = Checklist.Parse(Model.Body);
+        while (SubTasks.Count > items.Count)
+        {
+            SubTasks.RemoveAt(SubTasks.Count - 1);
+        }
+
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (i < SubTasks.Count)
+            {
+                SubTasks[i].Update(items[i]);
+            }
+            else
+            {
+                SubTasks.Add(new SubTaskRowVm(this, items[i]));
+            }
+        }
+
+        if (!Model.IsMilestone)
+        {
+            int done = items.Count(i => i.Done);
+            Progress = items.Count == 0 ? 0 : 100.0 * done / items.Count;
+            ProgressText = items.Count == 0 ? "" : $"{done}/{items.Count}";
+            ShowsProgress = items.Count > 0;
+        }
     }
 
     public void SetIndent(bool indented) => Indent = new Thickness(indented ? 28 : 0, 0, 0, 0);
@@ -286,9 +337,67 @@ public sealed partial class TaskRowVm : ItemRowVm
         Priority = ListOptions.ForPriority(Model.Priority);
         OnPropertyChanged(nameof(ParentId));
         OnPropertyChanged(nameof(MilestoneMenuText));
+        RefreshSubTasks();
     }
 
     private bool ComputeOverdue() => !Model.Done && Model.Due is { } due && due < DateOnly.FromDateTime(DateTime.Today);
+}
+
+/// <summary>
+/// One checkbox item of a task's body, shown as an indented row under the task. Ticking it rewrites
+/// that line of the body; the row is not an item of the list (no selection, drag or delete).
+/// </summary>
+public sealed partial class SubTaskRowVm : ObservableObject
+{
+    private bool _syncing;
+
+    public SubTaskRowVm(TaskRowVm task, ChecklistItem item)
+    {
+        Task = task;
+        Update(item);
+    }
+
+    public TaskRowVm Task { get; }
+
+    /// <summary>Line of the body the item sits on.</summary>
+    public int Line { get; private set; }
+
+    [ObservableProperty]
+    public partial bool Done { get; set; }
+
+    [ObservableProperty]
+    public partial string Text { get; set; } = "";
+
+    /// <summary>Left margin: under the task's title, one step deeper than the task itself.</summary>
+    [ObservableProperty]
+    public partial Thickness Indent { get; set; }
+
+    public void Update(ChecklistItem item)
+    {
+        _syncing = true;
+        try
+        {
+            Line = item.Line;
+            Done = item.Done;
+            Text = NoteRowVm.PlainText(item.Text);
+        }
+        finally
+        {
+            _syncing = false;
+        }
+    }
+
+    public void SetIndent(bool taskIndented) => Indent = new Thickness(taskIndented ? 64 : 36, 0, 0, 0);
+
+    partial void OnDoneChanged(bool value)
+    {
+        if (!_syncing)
+        {
+            Task.SetSubTaskDone(this, value);
+        }
+    }
+
+    public override string ToString() => $"[{(Done ? 'x' : ' ')}] {Text}";
 }
 
 /// <summary>Row of a Notes list: title, body preview and tags.</summary>
@@ -358,11 +467,7 @@ public sealed partial class NoteRowVm : ItemRowVm
         bool first = true;
         foreach (string rawLine in body.Split((char)10))
         {
-            string line = rawLine.Trim();
-            line = LineMarkers().Replace(line, "");
-            line = Links().Replace(line, "$1");
-            line = InlineMarkers().Replace(line, "");
-            line = line.Trim();
+            string line = PlainText(rawLine);
             if (line.Length == 0)
             {
                 continue;
@@ -400,6 +505,16 @@ public sealed partial class NoteRowVm : ItemRowVm
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>One line of Markdown as plain text: block markers, inline markers and link targets stripped, trimmed.</summary>
+    internal static string PlainText(string line)
+    {
+        line = line.Trim();
+        line = LineMarkers().Replace(line, "");
+        line = Links().Replace(line, "$1");
+        line = InlineMarkers().Replace(line, "");
+        return line.Trim();
     }
 
     [System.Text.RegularExpressions.GeneratedRegex(@"^(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+|\[[ xX]\]\s+)+")]

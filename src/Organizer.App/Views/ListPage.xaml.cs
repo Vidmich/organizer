@@ -64,8 +64,9 @@ public sealed partial class ListPage : Page, IFindTarget
         }
 
         // Group headers cannot be selected (their containers are disabled), but keep the model clean anyway.
-        // Folder rows can be selected (Enter opens, Del deletes) but are not part of the item selection.
-        foreach (object header in RowsView.SelectedItems.Where(i => i is not (ItemRowVm or FolderRowVm)).ToArray())
+        // Folder rows can be selected (Enter opens, Del deletes) but are not part of the item selection;
+        // sub-task rows likewise (Space ticks, Enter opens the task).
+        foreach (object header in RowsView.SelectedItems.Where(i => i is not (ItemRowVm or FolderRowVm or SubTaskRowVm)).ToArray())
         {
             RowsView.SelectedItems.Remove(header);
         }
@@ -92,7 +93,7 @@ public sealed partial class ListPage : Page, IFindTarget
     {
         // Tunnelling, because ListViewItem swallows Enter itself. Only when a row has focus: combo boxes
         // and check boxes inside rows handle their own keys.
-        if (FocusManager.GetFocusedElement(XamlRoot) is not ListViewItem { Content: ItemRowVm or FolderRowVm } container)
+        if (FocusManager.GetFocusedElement(XamlRoot) is not ListViewItem { Content: ItemRowVm or FolderRowVm or SubTaskRowVm } container)
         {
             return;
         }
@@ -104,7 +105,7 @@ public sealed partial class ListPage : Page, IFindTarget
                 e.Handled = true;
                 Open(row);
                 break;
-            case VirtualKey.Delete:
+            case VirtualKey.Delete when row is not SubTaskRowVm:
                 e.Handled = true;
                 if (row is FolderRowVm folder)
                 {
@@ -115,6 +116,10 @@ public sealed partial class ListPage : Page, IFindTarget
                     ViewModel.DeleteCommand.Execute(row);
                 }
 
+                break;
+            case VirtualKey.Space when row is SubTaskRowVm sub:
+                e.Handled = true;
+                sub.Done = !sub.Done;
                 break;
             case VirtualKey.Space when row is TaskRowVm task:
                 e.Handled = true;
@@ -127,7 +132,7 @@ public sealed partial class ListPage : Page, IFindTarget
         }
     }
 
-    /// <summary>Enter / double-click: an item opens its page, a folder row its folder.</summary>
+    /// <summary>Enter / double-click: an item opens its page, a folder row its folder, a sub-task its task.</summary>
     private void Open(object row)
     {
         if (row is FolderRowVm folder)
@@ -136,7 +141,7 @@ public sealed partial class ListPage : Page, IFindTarget
         }
         else
         {
-            ViewModel.OpenCommand.Execute(row);
+            ViewModel.OpenCommand.Execute(row is SubTaskRowVm sub ? sub.Task : row);
         }
     }
 
@@ -172,7 +177,7 @@ public sealed partial class ListPage : Page, IFindTarget
             current = VisualTreeHelper.GetParent(current);
         }
 
-        return (current as ListViewItem)?.Content is ItemRowVm or FolderRowVm ? ((ListViewItem)current!).Content : null;
+        return (current as ListViewItem)?.Content is ItemRowVm or FolderRowVm or SubTaskRowVm ? ((ListViewItem)current!).Content : null;
     }
 
     // ----- drag & drop --------------------------------------------------------------------------

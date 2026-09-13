@@ -465,11 +465,26 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
         var result = new List<object>(all.Count + 1);
         bool grouped = milestones.Count > 0;
+
+        // A task is followed by the checkbox items of its body (hidden when done and completed ones are hidden).
+        void AddWithSubTasks(TaskRowVm task, bool indented)
+        {
+            task.SetIndent(indented);
+            result.Add(task);
+            foreach (SubTaskRowVm sub in task.SubTasks)
+            {
+                if (!(HideCompleted && sub.Done))
+                {
+                    sub.SetIndent(indented);
+                    result.Add(sub);
+                }
+            }
+        }
+
         foreach (TaskRowVm milestone in milestones)
         {
             List<TaskRowVm> kids = children[milestone.Id];
             milestone.SetProgress(kids.Count(k => k.Model.Done), kids.Count);
-            milestone.SetIndent(false);
 
             var visibleKids = kids.Where(Visible).ToList();
             if (!Visible(milestone) && visibleKids.Count == 0)
@@ -478,11 +493,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             }
 
             visibleKids.Sort(SelectedSort.Comparison);
-            result.Add(milestone);
+            AddWithSubTasks(milestone, false);
             foreach (TaskRowVm kid in visibleKids)
             {
-                kid.SetIndent(true);
-                result.Add(kid);
+                AddWithSubTasks(kid, true);
             }
         }
 
@@ -498,8 +512,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
             foreach (TaskRowVm task in visibleUnscheduled)
             {
-                task.SetIndent(grouped);
-                result.Add(task);
+                AddWithSubTasks(task, grouped);
             }
         }
 
@@ -1132,6 +1145,17 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
         object? above = drop.Index > 0 && drop.Index - 1 < Rows.Count ? Rows[drop.Index - 1] : null;
         object? below = drop.Index >= 0 && drop.Index < Rows.Count ? Rows[drop.Index] : null;
+        if (below is SubTaskRowVm belowSub)
+        {
+            // Between a task and its sub-tasks, or among them: after the task (its sub-tasks follow it anyway).
+            above = belowSub.Task;
+            below = Rows.SkipWhile(r => !ReferenceEquals(r, belowSub)).FirstOrDefault(r => r is not SubTaskRowVm);
+        }
+        else if (above is SubTaskRowVm aboveSub)
+        {
+            above = aboveSub.Task;
+        }
+
         bool aboveDragged = above is ItemRowVm a && payload.Contains(a.Model);
         bool belowDragged = below is ItemRowVm b && payload.Contains(b.Model);
         if (!foreign && (aboveDragged && belowDragged || aboveDragged && below is null || belowDragged && above is null))

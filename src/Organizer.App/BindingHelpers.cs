@@ -43,10 +43,13 @@ public sealed partial class ListRowTemplateSelector : DataTemplateSelector
 
     public DataTemplate? GroupHeaderTemplate { get; set; }
 
+    public DataTemplate? SubTaskTemplate { get; set; }
+
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
     {
         IssueRowVm => IssueTemplate,
         TaskRowVm => TaskTemplate,
+        SubTaskRowVm => SubTaskTemplate,
         NoteRowVm => NoteTemplate,
         FolderRowVm => FolderTemplate,
         TaskGroupHeaderVm => GroupHeaderTemplate,
