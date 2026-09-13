@@ -57,8 +57,8 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private const int PreviewDelayMs = 250;
     private const int AutosaveDelayMs = 2000;
 
-    /// <summary>Edit / Split / Preview / Hybrid is remembered for the session.</summary>
-    private static EditorViewMode _lastViewMode = EditorViewMode.Split;
+    /// <summary>Edit / Split / Preview / Hybrid is remembered for the session; the session starts in Hybrid.</summary>
+    private static EditorViewMode _lastViewMode = EditorViewMode.Hybrid;
 
     private readonly MainViewModel _owner;
     private readonly ISettingsService _settings;
