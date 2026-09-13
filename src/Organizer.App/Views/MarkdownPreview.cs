@@ -177,7 +177,7 @@ public sealed partial class MarkdownPreview : UserControl
             await web.EnsureCoreWebView2Async();
             CoreWebView2 core = web.CoreWebView2;
             CoreWebView2Settings settings = core.Settings;
-            settings.AreDefaultContextMenusEnabled = false;
+            settings.AreDefaultContextMenusEnabled = true; // trimmed in OnContextMenuRequested; disabling them would also drop the spell checker's menu (and blur the hybrid editor on right-click)
             settings.AreDevToolsEnabled = false;
             settings.IsStatusBarEnabled = false;
             settings.IsZoomControlEnabled = false;
@@ -188,6 +188,7 @@ public sealed partial class MarkdownPreview : UserControl
 
             core.WebMessageReceived += OnWebMessage;
             core.NavigationStarting += OnNavigationStarting;
+            core.ContextMenuRequested += OnContextMenuRequested;
             core.NewWindowRequested += (_, e) =>
             {
                 e.Handled = true;
@@ -211,6 +212,47 @@ public sealed partial class MarkdownPreview : UserControl
         finally
         {
             _initializing = false;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the browser's context menu down to what a text box offers: the spell checker's suggestions and the
+    /// clipboard while a block of the hybrid editor is being edited, Copy over a selection of the preview, nothing
+    /// otherwise. Back, Refresh, Save as, Print, Emoji, More tools and the like are not this app's.
+    /// </summary>
+    private static void OnContextMenuRequested(CoreWebView2 sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        IList<CoreWebView2ContextMenuItem> items = e.MenuItems;
+        CoreWebView2ContextMenuTarget target = e.ContextMenuTarget;
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            CoreWebView2ContextMenuItem item = items[i];
+            bool keep = item.Kind == CoreWebView2ContextMenuItemKind.Separator || item.Name switch
+            {
+                "spellcheck" or "spellCheck" => true,
+                "cut" or "paste" or "pasteAndMatchStyle" or "selectAll" or "undo" or "redo" => target.IsEditable,
+                "copy" => target.IsEditable || target.HasSelection,
+                _ => false,
+            };
+            if (!keep)
+            {
+                items.RemoveAt(i);
+            }
+        }
+
+        // No separator at either end and none next to another
+        for (int i = items.Count - 1; i >= 0; i--)
+        {
+            if (items[i].Kind == CoreWebView2ContextMenuItemKind.Separator
+                && (i == 0 || i == items.Count - 1 || items[i - 1].Kind == CoreWebView2ContextMenuItemKind.Separator))
+            {
+                items.RemoveAt(i);
+            }
+        }
+
+        if (items.Count == 0)
+        {
+            e.Handled = true; // nothing to show: no menu at all
         }
     }
 
