@@ -485,16 +485,13 @@ public sealed partial class MarkdownPreview : UserControl
           const mode = { hybrid: false, editable: true, spellCheck: false };
           let token = 0;
           let lines = [];          // the source lines; kept current by the page while a block is being edited
-          let domLineCount = 0;    // lines.length when the blocks on screen were rendered
-          let shiftS = Infinity;   // blocks on screen starting at this line or later are stale by (lines.length - domLineCount) until the next render
-          let shiftE = Infinity;   // ... and so are blocks ending at this line or later (the block that grew keeps its first line)
           let edit = null;         // { start, after, box, ta, layer, initial, original, insertedBefore, insertedAfter, sent }
-          let needsRefresh = false; // a block was changed and left; the next render from the editor is applied even while editing
+          let pendingCommit = null; // the body sent when a block was left, until its rendering arrives; older renderings are skipped meanwhile
+          let needsRefresh = false; // the next rendering from the editor is applied even while editing (a block is not where it belongs)
           let moving = false;      // the text area is being re-mounted: not a real blur
 
           function canEdit() { return mode.hybrid && mode.editable; }
           window.addEventListener('error', function (e) { host.postMessage('error:' + e.message + ' @' + e.lineno); });
-          function delta() { return lines.length - domLineCount; }
 
           // ----- messages -----
           host.addEventListener('message', function (e) {
@@ -513,15 +510,24 @@ public sealed partial class MarkdownPreview : UserControl
           });
 
           function send(commit) {
-            host.postMessage('edit:' + JSON.stringify({ token: token, text: lines.join('\n'), commit: !!commit }));
+            const text = lines.join('\n');
+            if (commit) { pendingCommit = text; }
+            host.postMessage('edit:' + JSON.stringify({ token: token, text: text, commit: !!commit }));
           }
 
           function applyDocument(doc) {
             if (doc.token !== token) {
               if (edit) { discardEdit(); }
               token = doc.token;
-            } else if (edit && !doc.fromEditor) {
-              discardEdit(); // the body changed elsewhere (reload, another program): the block being edited is gone
+              pendingCommit = null;
+            } else if (!doc.fromEditor) {
+              if (edit) { discardEdit(); } // the body changed elsewhere (reload, another program): the block being edited is gone
+              pendingCommit = null;
+            } else if (pendingCommit !== null) {
+              // Only the rendering of the last commit is current: one of an earlier commit or of keystrokes
+              // before it would put the screen (and the lines) back to before that change.
+              if (doc.source !== pendingCommit) { return; }
+              pendingCommit = null;
             } else if (edit && !needsRefresh) {
               return; // echo of our own keystrokes; the screen is refreshed when the block is left
             }
@@ -541,8 +547,6 @@ public sealed partial class MarkdownPreview : UserControl
           function render(html, source) {
             content.innerHTML = html.length ? html : placeholder();
             lines = source.length ? source.split('\n') : [];
-            domLineCount = lines.length;
-            shiftS = shiftE = Infinity;
             needsRefresh = false;
             applyCheckboxes();
           }
@@ -578,12 +582,22 @@ public sealed partial class MarkdownPreview : UserControl
             return leaf;
           }
 
+          // The line numbers on the blocks are kept current (see shiftLines), so this is only a safety clamp.
           function lineRange(leaf) {
-            let s = +leaf.dataset.line, e = +leaf.dataset.lineEnd;
-            const d = delta();
-            if (s >= shiftS) { s += d; }
-            if (e >= shiftE) { e += d; }
+            const s = +leaf.dataset.line, e = +leaf.dataset.lineEnd;
             return { s: Math.max(0, Math.min(s, lines.length)), e: Math.max(-1, Math.min(e, lines.length - 1)) };
+          }
+
+          // `lines` gained or lost `d` lines at line `at`: the blocks on screen from there on (including
+          // the ones that only end there) are renumbered, so several changes can wait for the next render
+          // without their line numbers going stale. A block that changed keeps its first line (keepStart).
+          function shiftLines(at, d, keepStart) {
+            if (!d) { return; }
+            content.querySelectorAll('[data-line]').forEach(function (el) {
+              const s = +el.dataset.line, e = +el.dataset.lineEnd;
+              if (keepStart ? s > at : s >= at) { el.dataset.line = s + d; }
+              if (e >= at) { el.dataset.lineEnd = e + d; }
+            });
           }
 
           function leaves() {
@@ -619,8 +633,7 @@ public sealed partial class MarkdownPreview : UserControl
             const insertedBefore = before.length && before[before.length - 1].trim() !== '' ? 1 : 0;
             const insertedAfter = tail.length && tail[0].trim() !== '' ? 1 : 0;
             lines = before.concat(insertedBefore ? [''] : [], insertedAfter ? [''] : [], tail);
-            shiftS = Math.min(shiftS, at);
-            shiftE = Math.min(shiftE, at);
+            shiftLines(at, insertedBefore + insertedAfter, false);
             openBlank(at + insertedBefore, tail.length + insertedAfter, insertedBefore, insertedAfter, false, null);
           }
 
@@ -713,15 +726,16 @@ public sealed partial class MarkdownPreview : UserControl
             const changed = current.ta.value !== current.initial;
             unmount(current.box, current.original);
             if (changed) {
-              shiftS = Math.min(shiftS, current.start + 1);
-              shiftE = Math.min(shiftE, current.start);
-              needsRefresh = true;
+              // An existing block owned its initial lines; a new one owned none until something was typed.
+              const was = current.original ? current.initial.split('\n').length : 0;
+              shiftLines(current.start, current.ta.value.split('\n').length - was, !!current.original);
               send(true);
             } else {
               if (!current.original) { // a new block that stayed empty: its line and the blank lines around it go
-                lines = lines.slice(0, current.start - current.insertedBefore).concat(lines.slice(lines.length - current.after + current.insertedAfter));
+                const at = current.start - current.insertedBefore;
+                lines = lines.slice(0, at).concat(lines.slice(lines.length - current.after + current.insertedAfter));
+                shiftLines(at, -(current.insertedBefore + current.insertedAfter), false); // the blocks were never numbered with the block's own line
               }
-              if (!needsRefresh) { shiftS = shiftE = Infinity; }
               if (current.sent) { send(true); } // the editor saw what was typed and deleted, or the blank lines
             }
             if (!content.childElementCount) { content.innerHTML = placeholder(); }
@@ -749,7 +763,8 @@ public sealed partial class MarkdownPreview : UserControl
             const after = edit.after + insertedAfter + (rest ? rest.length : 0);
             const original = edit.original;
             commit();
-            openBlank(start, after, rest ? 0 : 1, insertedAfter, needsRefresh, needsRefresh ? original : null);
+            const sent = pendingCommit !== null; // the block just left changed: its rendering is on its way
+            openBlank(start, after, rest ? 0 : 1, insertedAfter, sent, sent ? original : null);
           }
 
           function discardEdit() {
@@ -763,7 +778,7 @@ public sealed partial class MarkdownPreview : UserControl
             const current = edit;
             const ta = current.ta;
             const selStart = ta.selectionStart, selEnd = ta.selectionEnd;
-            const endInDom = domLineCount - current.after - 1;
+            const endInDom = lines.length - current.after - 1; // lines are the fresh rendering's here
             syncLines();
             const hit = leaves().filter(function (el) {
               const s = +el.dataset.line, e = +el.dataset.lineEnd;
