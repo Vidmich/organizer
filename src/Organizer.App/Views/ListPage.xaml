@@ -250,7 +250,8 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     IsChecked="{x:Bind Done, Mode=TwoWay}"
-                    ToolTipService.ToolTip="Done" />
+                    IsEnabled="{x:Bind CanToggleDone, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind DoneToolTip, Mode=OneWay}" />
                 <StackPanel
                     Grid.Column="1"
                     VerticalAlignment="Center"

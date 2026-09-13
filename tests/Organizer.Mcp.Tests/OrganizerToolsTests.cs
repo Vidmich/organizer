@@ -366,7 +366,14 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         cleared.TryGetProperty("due", out _).Should().BeFalse();
         cleared.TryGetProperty("parent", out _).Should().BeFalse();
         cleared.GetProperty("done").GetBoolean().Should().BeFalse();
-        (await Call("update_milestone", new { project, list = "Todo", id = 1, done = true, title = "Release 1.0" })).GetProperty("title").GetString().Should().Be("Release 1.0");
+        (await CallForError("update_milestone", new { project, list = "Todo", id = 1, done = true }))
+            .Should().Be("Milestone #1 has tasks; it is done when all of them are done. Mark its tasks instead (update_task done).");
+        JsonElement renamed = await Call("update_milestone", new { project, list = "Todo", id = 1, title = "Release 1.0" });
+        renamed.GetProperty("title").GetString().Should().Be("Release 1.0");
+        renamed.GetProperty("done").GetBoolean().Should().BeFalse("task #4 is open");
+        Titles(await Call("list_milestones", new { project, done = true })).Should().BeEmpty();
+        await Call("update_task", new { project, list = "Todo", id = 4, done = true });
+        (await Call("get_milestone", new { project, list = "Todo", id = 1 })).GetProperty("done").GetBoolean().Should().BeTrue("all of its tasks are done");
         Titles(await Call("list_milestones", new { project, done = true })).Should().Equal("Release 1.0");
 
         (await Call("delete_milestone", new { project, list = "Todo", id = 1 })).GetProperty("ok").GetBoolean().Should().BeTrue();

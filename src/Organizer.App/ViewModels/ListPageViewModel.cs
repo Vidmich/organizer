@@ -1042,10 +1042,10 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private Task MarkDone() => BulkAsync("Mark done", _selected.OfType<TaskRowVm>().Where(r => !r.Model.Done), row => row.Model.Done = true);
+    private Task MarkDone() => BulkAsync("Mark done", _selected.OfType<TaskRowVm>().Where(r => !r.Model.Done && r.CanToggleDone), row => row.Model.Done = true);
 
     [RelayCommand]
-    private Task MarkNotDone() => BulkAsync("Mark not done", _selected.OfType<TaskRowVm>().Where(r => r.Model.Done), row => row.Model.Done = false);
+    private Task MarkNotDone() => BulkAsync("Mark not done", _selected.OfType<TaskRowVm>().Where(r => r.Model.Done && r.CanToggleDone), row => row.Model.Done = false);
 
     /// <summary>Bulk: assigns the selected tasks to <paramref name="milestone"/> (null = unscheduled).</summary>
     [RelayCommand]

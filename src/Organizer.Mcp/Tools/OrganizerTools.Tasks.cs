@@ -16,7 +16,7 @@ public sealed partial class OrganizerTools
     // ---------------------------------------------------------------- milestones
 
     [McpServerTool(Name = "list_milestones", Title = "List milestones", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Lists the milestones of a project — of one task list, or of every task list when list is omitted — with their task counts (taskCount, doneTaskCount), in display order.")]
+    [Description("Lists the milestones of a project — of one task list, or of every task list when list is omitted — with their task counts (taskCount, doneTaskCount), in display order. A milestone with tasks is done exactly when all of its tasks are done.")]
     public ItemPage ListMilestones(
         [Description("Name of the project.")] string project,
         [Description("Name of the task list; omit for all task lists of the project.")] string? list = null,
@@ -81,13 +81,18 @@ public sealed partial class OrganizerTools
         [Description("New title.")] string? title = null,
         [Description("New Markdown body (replaces the whole body).")] string? body = null,
         [Description("Due date as yyyy-MM-dd, or \"\" to clear.")] string? due = null,
-        [Description("true when the milestone is reached / done.")] bool? done = null,
+        [Description("true when the milestone is reached / done. Only for a milestone without tasks: with tasks, done follows them (all done = milestone done) and cannot be set.")] bool? done = null,
         [Description("New priority: low, medium, high or critical.")] string? priority = null,
         [Description("Replaces all tags (pass [] to clear).")] string[]? tags = null,
         CancellationToken ct = default)
     {
         IOrganizerRepository repository = Repository();
         TaskItem milestone = TaskOf(repository, project, list, id, milestone: true);
+        if (done is { } d && d != milestone.Done && MilestoneState.IsDerived(milestone.List!, milestone))
+        {
+            throw new McpException($"Milestone #{milestone.Id} has tasks; it is done when all of them are done. Mark its tasks instead (update_task done).");
+        }
+
         ApplyTaskFields(milestone, title, body, due, done, priority, tags);
         await Run(() => repository.SaveItemAsync(milestone, ct)).ConfigureAwait(false);
         _logger.LogInformation("MCP updated milestone {Item} in {List}", milestone, milestone.List);

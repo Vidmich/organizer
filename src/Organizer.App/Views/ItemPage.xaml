@@ -234,7 +234,8 @@
                                 MinWidth="0"
                                 Content="Done"
                                 IsChecked="{x:Bind ViewModel.Done, Mode=TwoWay}"
-                                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}" />
+                                IsEnabled="{x:Bind ViewModel.IsDoneEditable, Mode=OneWay}"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.DoneToolTip, Mode=OneWay}" />
                             <CheckBox
                                 MinWidth="0"
                                 Content="Milestone"

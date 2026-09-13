@@ -84,6 +84,12 @@ public sealed class RepositoryChangedEventArgs : EventArgs
     /// <summary>True when the change was detected on disk (file watcher) rather than made through this repository.</summary>
     public bool IsExternal { get; init; }
 
+    /// <summary>
+    /// True for an <see cref="ChangeKind.ItemChanged"/> the repository made on its own: a milestone
+    /// whose Done followed its tasks (see <see cref="MilestoneState"/>). Nothing but Done and Updated changed.
+    /// </summary>
+    public bool IsDerived { get; init; }
+
     public override string ToString() => $"{Kind} {Project?.Name}/{List?.Name}/{(Folder is null ? Item?.ToString() : Folder.RelativePath)}";
 }
 

@@ -217,6 +217,13 @@ public sealed partial class TaskRowVm : ItemRowVm
     [ObservableProperty]
     public partial string ProgressText { get; set; } = "";
 
+    /// <summary>False for a milestone with tasks: its Done follows them (see <see cref="MilestoneState"/>).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DoneToolTip))]
+    public partial bool CanToggleDone { get; set; } = true;
+
+    public string DoneToolTip => CanToggleDone ? "Done" : "Done when all of the milestone's tasks are done";
+
     public int? ParentId => Model.ParentId;
 
     /// <summary>Text for the "Set milestone" menus.</summary>
@@ -226,6 +233,12 @@ public sealed partial class TaskRowVm : ItemRowVm
     {
         if (Syncing || value == Model.Done)
         {
+            return;
+        }
+
+        if (!CanToggleDone)
+        {
+            Done = Model.Done;
             return;
         }
 
@@ -253,6 +266,7 @@ public sealed partial class TaskRowVm : ItemRowVm
     {
         Progress = total == 0 ? 0 : 100.0 * done / total;
         ProgressText = total == 0 ? "No tasks" : $"{done}/{total}";
+        CanToggleDone = total == 0;
     }
 
     public void SetIndent(bool indented) => Indent = new Thickness(indented ? 28 : 0, 0, 0, 0);
@@ -261,6 +275,11 @@ public sealed partial class TaskRowVm : ItemRowVm
     {
         Done = Model.Done;
         IsMilestone = Model.IsMilestone;
+        if (!IsMilestone)
+        {
+            CanToggleDone = true; // milestones are told by SetProgress
+        }
+
         DueText = ListOptions.DueText(Model.Due);
         HasDue = Model.Due is not null;
         IsOverdue = ComputeOverdue();

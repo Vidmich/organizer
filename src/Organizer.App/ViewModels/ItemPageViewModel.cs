@@ -224,7 +224,17 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowsParentPicker))]
+    [NotifyPropertyChangedFor(nameof(IsDoneDerived))]
+    [NotifyPropertyChangedFor(nameof(IsDoneEditable))]
+    [NotifyPropertyChangedFor(nameof(DoneToolTip))]
     public partial bool IsMilestone { get; set; }
+
+    /// <summary>A milestone with tasks is done exactly when they all are; its Done cannot be set by hand (see <see cref="MilestoneState"/>).</summary>
+    public bool IsDoneDerived => IsMilestone && Model is TaskItem task && CurrentList is { } list && MilestoneState.IsDerived(list, task);
+
+    public bool IsDoneEditable => IsEditable && !IsDoneDerived;
+
+    public string DoneToolTip => IsDoneDerived ? "Done when all of the milestone's tasks are done" : "";
 
     /// <summary>Tasks pick a milestone (milestones themselves cannot be nested). Notes show where they are in the breadcrumb instead.</summary>
     public bool ShowsParentPicker => IsTask && !IsMilestone;
@@ -261,6 +271,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>The item no longer exists on disk; nothing can be saved any more.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditable))]
+    [NotifyPropertyChangedFor(nameof(IsDoneEditable))]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
@@ -377,6 +388,36 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         IsDirty = false;
         UpdateTitleBar();
         RenderPreviewNow();
+        RefreshDoneState();
+    }
+
+    /// <summary>Re-evaluates whether Done follows the milestone's tasks (their set may have changed).</summary>
+    private void RefreshDoneState()
+    {
+        OnPropertyChanged(nameof(IsDoneDerived));
+        OnPropertyChanged(nameof(IsDoneEditable));
+        OnPropertyChanged(nameof(DoneToolTip));
+    }
+
+    /// <summary>Shows the Done the repository derived for a milestone (see <see cref="RepositoryChangedEventArgs.IsDerived"/>) without touching the rest of the editor.</summary>
+    private void FollowDerivedDone()
+    {
+        if (Model is TaskItem task && Done != task.Done)
+        {
+            _loading = true;
+            try
+            {
+                Done = task.Done;
+            }
+            finally
+            {
+                _loading = false;
+            }
+        }
+
+        RefreshInfo();
+        RefreshDoneState();
+        IsDirty = ComputeDirty();
     }
 
     /// <summary>Re-reads the parts that the store owns (timestamps, path, glyph, breadcrumb).</summary>
@@ -748,7 +789,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 _loading = false;
             }
 
-            IsDirty = ComputeDirty();
+            FollowDerivedDone(); // a milestone with tasks keeps the Done its tasks dictate
             clean = true;
             return true;
         }
@@ -939,7 +980,11 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 return;
 
             case ChangeKind.ItemChanged when ReferenceEquals(e.Item, Model):
-                if (!_saving)
+                if (e.IsDerived)
+                {
+                    FollowDerivedDone(); // the milestone followed its tasks; nothing the user could have typed changed
+                }
+                else if (!_saving)
                 {
                     // Changed in-app but not by this editor (tree rename, list page, MCP).
                     OnChangedElsewhere(null, "This item was changed outside the editor.");
@@ -968,10 +1013,11 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 return;
         }
 
-        if (ShowsParentPicker && e.List is not null && ReferenceEquals(e.List, CurrentList)
+        if (e.List is not null && ReferenceEquals(e.List, CurrentList)
             && e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemChanged or ChangeKind.ItemRemoved or ChangeKind.ItemMoved)
         {
             RefreshParentOptions();
+            RefreshDoneState(); // a task may have joined or left this milestone
         }
     }
 

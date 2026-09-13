@@ -118,7 +118,11 @@ public sealed partial class ListPage : Page, IFindTarget
                 break;
             case VirtualKey.Space when row is TaskRowVm task:
                 e.Handled = true;
-                task.Done = !task.Done;
+                if (task.CanToggleDone)
+                {
+                    task.Done = !task.Done;
+                }
+
                 break;
         }
     }

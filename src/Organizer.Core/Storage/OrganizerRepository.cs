@@ -35,10 +35,12 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     public async Task LoadAsync(CancellationToken ct = default)
     {
+        var derived = new List<RepositoryChangedEventArgs>();
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             await LoadCoreAsync(ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync(Projects.SelectMany(p => p.Lists), derived, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -46,6 +48,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
         }
 
         Raise(new RepositoryChangedEventArgs(ChangeKind.Reset));
+        RaiseAll(derived);
     }
 
     private async Task LoadCoreAsync(CancellationToken ct)
@@ -159,24 +162,48 @@ public sealed class OrganizerRepository : IOrganizerRepository
     public async Task<Item> CreateItemAsync(ItemList list, Item template, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(list);
-        var item = await Locked(() => Store.CreateItemAsync(list, template, ct), ct).ConfigureAwait(false);
+        var derived = new List<RepositoryChangedEventArgs>();
+        var item = await Locked(async () =>
+        {
+            var created = await Store.CreateItemAsync(list, template, ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync([list], derived, ct).ConfigureAwait(false);
+            return created;
+        }, ct).ConfigureAwait(false);
         Raise(new RepositoryChangedEventArgs(ChangeKind.ItemAdded, list.Project, list, item));
+        RaiseAll(derived);
         return item;
     }
 
     public async Task SaveItemAsync(Item item, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
-        await Locked(() => Store.SaveItemAsync(item, ct), ct).ConfigureAwait(false);
+        var derived = new List<RepositoryChangedEventArgs>();
+        await Locked(async () =>
+        {
+            if (item is TaskItem milestone && item.List is { } owner)
+            {
+                MilestoneState.Apply(owner, milestone); // a milestone with tasks cannot be marked by hand
+            }
+
+            await Store.SaveItemAsync(item, ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync(item.List is { } list ? [list] : [], derived, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
         Raise(new RepositoryChangedEventArgs(ChangeKind.ItemChanged, item.List?.Project, item.List, item));
+        RaiseAll(derived);
     }
 
     public async Task DeleteItemAsync(Item item, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(item);
         var list = item.List;
-        await Locked(() => Store.DeleteItemAsync(item, ct), ct).ConfigureAwait(false);
+        var derived = new List<RepositoryChangedEventArgs>();
+        await Locked(async () =>
+        {
+            await Store.DeleteItemAsync(item, ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync(list is null ? [] : [list], derived, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
         Raise(new RepositoryChangedEventArgs(ChangeKind.ItemRemoved, list?.Project, list, item));
+        RaiseAll(derived);
     }
 
     public async Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default)
@@ -184,7 +211,17 @@ public sealed class OrganizerRepository : IOrganizerRepository
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(target);
         var source = item.List;
-        var moved = await Locked(() => Store.MoveItemAsync(item, target, ct), ct).ConfigureAwait(false);
+        var derived = new List<RepositoryChangedEventArgs>();
+        var moved = await Locked(async () =>
+        {
+            var result = await Store.MoveItemAsync(item, target, ct).ConfigureAwait(false);
+            if (!ReferenceEquals(result, item))
+            {
+                await ReconcileMilestonesAsync(source is null ? [target] : [source, target], derived, ct).ConfigureAwait(false);
+            }
+
+            return result;
+        }, ct).ConfigureAwait(false);
         if (ReferenceEquals(moved, item))
         {
             return item;
@@ -195,6 +232,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
             PreviousItem = item,
             PreviousList = source,
         });
+        RaiseAll(derived);
         return moved;
     }
 
@@ -269,16 +307,28 @@ public sealed class OrganizerRepository : IOrganizerRepository
             }
 
             await new ExternalSync(this, events).RunAsync(changedPaths, ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync(ListsTouchedBy(events), events, ct).ConfigureAwait(false);
         }
         finally
         {
             _gate.Release();
         }
 
-        foreach (var e in events)
+        RaiseAll(events);
+    }
+
+    /// <summary>The task lists an external batch may have changed: the lists of the events, every list of a reloaded project, all of them after a reset.</summary>
+    private List<ItemList> ListsTouchedBy(List<RepositoryChangedEventArgs> events)
+    {
+        if (events.Any(e => e.Kind == ChangeKind.Reset))
         {
-            Raise(e);
+            return Projects.SelectMany(p => p.Lists).ToList();
         }
+
+        return events
+            .SelectMany(e => e.List is not null ? [e.List] : e.Project?.Lists ?? [])
+            .Distinct()
+            .ToList();
     }
 
     /// <summary>One batch of watcher paths applied to the model. Runs under the gate.</summary>
@@ -490,6 +540,31 @@ public sealed class OrganizerRepository : IOrganizerRepository
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Writes every milestone of the task lists among <paramref name="lists"/> whose Done no longer
+    /// matches its tasks (see <see cref="MilestoneState"/>) and queues an <see cref="ChangeKind.ItemChanged"/>
+    /// for each. Runs under the gate, after the change that may have upset the milestones.
+    /// </summary>
+    private async Task ReconcileMilestonesAsync(IEnumerable<ItemList> lists, List<RepositoryChangedEventArgs> events, CancellationToken ct)
+    {
+        foreach (ItemList list in lists.Where(l => l.Type == ListType.Tasks).Distinct())
+        {
+            foreach (TaskItem milestone in MilestoneState.Reconcile(list))
+            {
+                await Store.SaveItemAsync(milestone, ct).ConfigureAwait(false);
+                events.Add(new RepositoryChangedEventArgs(ChangeKind.ItemChanged, list.Project, list, milestone) { IsDerived = true });
+            }
+        }
+    }
+
+    private void RaiseAll(List<RepositoryChangedEventArgs> events)
+    {
+        foreach (var e in events)
+        {
+            Raise(e);
         }
     }
 
