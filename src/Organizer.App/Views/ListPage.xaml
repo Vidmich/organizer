@@ -518,6 +518,15 @@
                         <TextBlock Text="{x:Bind ViewModel.NewItemText}" />
                     </StackPanel>
                 </Button>
+                <Button
+                    Command="{x:Bind ViewModel.ArchiveClosedCommand}"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.ArchiveClosedToolTip, Mode=OneWay}"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsIssues)}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE7B8;" />
+                        <TextBlock Text="Archive closed" />
+                    </StackPanel>
+                </Button>
                 <Button Command="{x:Bind ViewModel.NewMilestoneCommand}" Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <FontIcon FontSize="14" Glyph="&#xE7C1;" />

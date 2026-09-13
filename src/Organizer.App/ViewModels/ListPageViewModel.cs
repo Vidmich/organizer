@@ -186,6 +186,17 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string CountText { get; set; } = "";
 
+    /// <summary>How many issues of the list have status closed: what "Archive closed" would put away.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanArchiveClosed))]
+    [NotifyPropertyChangedFor(nameof(ArchiveClosedToolTip))]
+    [NotifyCanExecuteChangedFor(nameof(ArchiveClosedCommand))]
+    public partial int ClosedCount { get; set; }
+
+    public bool CanArchiveClosed => ClosedCount > 0;
+
+    public string ArchiveClosedToolTip => ClosedCount == 0 ? "No closed issues to archive" : $"Archive the {Plural(ClosedCount, "closed issue")}";
+
     [ObservableProperty]
     public partial string FilterText { get; set; } = "";
 
@@ -373,6 +384,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         IsFilteredEmpty = !IsEmpty && shown == 0;
         HasRows = shown > 0;
         CountText = shown == _rows.Count ? Plural(_rows.Count, Noun) : $"{Plural(_rows.Count, Noun)} · {shown} shown";
+        ClosedCount = IsIssues ? _rows.Keys.OfType<Issue>().Count(i => i.Status == IssueStatus.Closed) : 0;
         StateCache[ScopePath] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted);
     }
 
@@ -967,6 +979,20 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     /// <summary>Bulk: archives the selected issues (status archived: they leave the tree and the "All" view).</summary>
     [RelayCommand]
     private Task Archive() => SetStatus(nameof(IssueStatus.Archived));
+
+    /// <summary>Header button: archives every issue of the list with status closed (resolved ones stay), whether shown or not.</summary>
+    [RelayCommand(CanExecute = nameof(CanArchiveClosed))]
+    private async Task ArchiveClosed()
+    {
+        List<IssueRowVm> closed = _rows.Values.OfType<IssueRowVm>().Where(r => r.Model.Status == IssueStatus.Closed).ToList();
+        if (closed.Count == 0)
+        {
+            return;
+        }
+
+        await BulkAsync("Archive closed", closed, row => row.Model.Status = IssueStatus.Archived);
+        _owner.ShowMessage(InfoBarSeverity.Success, "Archived", $"{Plural(closed.Count, "closed issue")} archived.");
+    }
 
     /// <summary>The labels of the project's issues, with how many of the selected issues carry each. For the bulk "Labels" menu.</summary>
     public IReadOnlyList<ChipOption> LabelOptions() =>
