@@ -120,6 +120,11 @@
                             <FontIcon Glyph="&#xE7B3;" />
                         </controls:SegmentedItem.Icon>
                     </controls:SegmentedItem>
+                    <controls:SegmentedItem Content="Hybrid" ToolTipService.ToolTip="Preview that is edited in place: the block you click shows its Markdown">
+                        <controls:SegmentedItem.Icon>
+                            <FontIcon Glyph="&#xE8C8;" />
+                        </controls:SegmentedItem.Icon>
+                    </controls:SegmentedItem>
                 </controls:Segmented>
 
                 <Button
@@ -393,8 +398,13 @@
                 <views:MarkdownPreview
                     x:Name="Preview"
                     BaseFolder="{x:Bind ViewModel.BaseFolder, Mode=OneWay}"
-                    Html="{x:Bind ViewModel.PreviewHtml, Mode=OneWay}"
-                    LinkActivated="Preview_LinkActivated" />
+                    Document="{x:Bind ViewModel.Preview, Mode=OneWay}"
+                    IsEditable="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                    IsHybrid="{x:Bind ViewModel.IsHybrid, Mode=OneWay}"
+                    LinkActivated="Preview_LinkActivated"
+                    SaveRequested="Preview_SaveRequested"
+                    SourceEdited="Preview_SourceEdited"
+                    SpellCheck="{x:Bind ViewModel.SpellCheck, Mode=OneWay}" />
             </Border>
         </Grid>
     </Grid>

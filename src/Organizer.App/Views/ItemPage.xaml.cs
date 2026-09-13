@@ -112,6 +112,10 @@ public sealed partial class ItemPage : Page, INavigationGuard
         {
             BodyBox.Focus(FocusState.Programmatic);
         }
+        else if (ViewModel.IsHybrid)
+        {
+            Preview.FocusEditor();
+        }
         else
         {
             TitleBox.Focus(FocusState.Programmatic);
@@ -130,6 +134,7 @@ public sealed partial class ItemPage : Page, INavigationGuard
                 PreviewColumn.Width = new GridLength(0);
                 break;
             case EditorViewMode.Preview:
+            case EditorViewMode.Hybrid:
                 EditorColumn.Width = new GridLength(0);
                 PreviewColumn.Width = new GridLength(1, GridUnitType.Star);
                 break;
@@ -157,7 +162,14 @@ public sealed partial class ItemPage : Page, INavigationGuard
         {
             // Enter in the title moves on to the body instead of doing nothing.
             e.Handled = true;
-            BodyBox.Focus(FocusState.Keyboard);
+            if (ViewModel.IsHybrid)
+            {
+                Preview.FocusEditor();
+            }
+            else
+            {
+                BodyBox.Focus(FocusState.Keyboard);
+            }
         }
     }
 
@@ -269,6 +281,18 @@ public sealed partial class ItemPage : Page, INavigationGuard
         }
 
         args.Item = text;
+    }
+
+    // ----- hybrid editor ------------------------------------------------------------------------
+
+    private void Preview_SourceEdited(object? sender, HybridEdit edit) => ViewModel.ApplyHybridEdit(edit);
+
+    private void Preview_SaveRequested(object? sender, EventArgs e)
+    {
+        if (ViewModel.SaveCommand.CanExecute(null))
+        {
+            ViewModel.SaveCommand.Execute(null);
+        }
     }
 
     // ----- preview links ------------------------------------------------------------------------

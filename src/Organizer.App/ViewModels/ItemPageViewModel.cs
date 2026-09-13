@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
+using Organizer.App.Views;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
@@ -18,6 +19,9 @@ public enum EditorViewMode
     Edit,
     Split,
     Preview,
+
+    /// <summary>The preview, editable in place: the block under the caret shows its raw Markdown.</summary>
+    Hybrid,
 }
 
 /// <summary>Entry of the milestone drop-down; <see cref="Item"/> is null for "None".</summary>
@@ -53,7 +57,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private const int PreviewDelayMs = 250;
     private const int AutosaveDelayMs = 2000;
 
-    /// <summary>Edit / Split / Preview is remembered for the session.</summary>
+    /// <summary>Edit / Split / Preview / Hybrid is remembered for the session.</summary>
     private static EditorViewMode _lastViewMode = EditorViewMode.Split;
 
     private readonly MainViewModel _owner;
@@ -73,6 +77,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private bool _saving;
     private Task<bool>? _saveInFlight;
     private bool _previewStale;
+    private bool _bodyFromEditor;
     private bool _syncingSettings;
     private bool _disposed;
 
@@ -292,29 +297,34 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(IsEditorVisible))]
     [NotifyPropertyChangedFor(nameof(IsPreviewVisible))]
     [NotifyPropertyChangedFor(nameof(IsSplit))]
+    [NotifyPropertyChangedFor(nameof(IsHybrid))]
     public partial EditorViewMode ViewMode { get; set; }
 
-    /// <summary>Two-way bound to the Edit | Split | Preview segmented control.</summary>
+    /// <summary>Two-way bound to the Edit | Split | Preview | Hybrid segmented control.</summary>
     public int ViewModeIndex
     {
         get => (int)ViewMode;
         set
         {
-            if (value is >= 0 and <= 2)
+            if (value is >= 0 and <= 3)
             {
                 ViewMode = (EditorViewMode)value;
             }
         }
     }
 
-    public bool IsEditorVisible => ViewMode != EditorViewMode.Preview;
+    public bool IsEditorVisible => ViewMode is EditorViewMode.Edit or EditorViewMode.Split;
 
+    /// <summary>The preview control is on screen; in hybrid mode it is the editor.</summary>
     public bool IsPreviewVisible => ViewMode != EditorViewMode.Edit;
 
     public bool IsSplit => ViewMode == EditorViewMode.Split;
 
+    public bool IsHybrid => ViewMode == EditorViewMode.Hybrid;
+
+    /// <summary>The rendered body with the source it came from; <see cref="PreviewDocument.FromEditor"/> tells the hybrid editor its own keystrokes from changes made elsewhere.</summary>
     [ObservableProperty]
-    public partial string PreviewHtml { get; set; } = "";
+    public partial PreviewDocument Preview { get; set; } = PreviewDocument.Empty;
 
     /// <summary>Mirrors <see cref="AppSettings.Autosave"/>; toggling it here saves the setting.</summary>
     [ObservableProperty]
@@ -445,6 +455,34 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// A change typed in the hybrid editor: the body follows it like the text box would. Leaving the
+    /// edited block (<see cref="HybridEdit.Commit"/>) renders at once so the block is back in shape
+    /// before the next click; keystrokes in between take the usual debounced path.
+    /// </summary>
+    public void ApplyHybridEdit(HybridEdit edit)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        if (_disposed || !IsEditable)
+        {
+            return;
+        }
+
+        _bodyFromEditor = true;
+        try
+        {
+            Body = edit.Text;
+            if (edit.Commit)
+            {
+                RenderPreviewNow();
+            }
+        }
+        finally
+        {
+            _bodyFromEditor = false;
+        }
+    }
+
     partial void OnStatusChanged(StatusOption value) => MarkChanged();
 
     partial void OnPriorityChanged(PriorityOption value) => MarkChanged();
@@ -568,10 +606,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
         var cts = new CancellationTokenSource();
         _previewCts = cts;
-        _ = RenderPreviewLaterAsync(cts.Token);
+        _ = RenderPreviewLaterAsync(_bodyFromEditor, cts.Token);
     }
 
-    private async Task RenderPreviewLaterAsync(CancellationToken ct)
+    private async Task RenderPreviewLaterAsync(bool fromEditor, CancellationToken ct)
     {
         try
         {
@@ -580,7 +618,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             string html = await Task.Run(() => MarkdownHtml.Render(body), ct);
             if (!ct.IsCancellationRequested)
             {
-                PreviewHtml = html;
+                Preview = new PreviewDocument(html, body, fromEditor);
                 _previewStale = false;
             }
         }
@@ -604,7 +642,8 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
         try
         {
-            PreviewHtml = MarkdownHtml.Render(NormalizedBody);
+            string body = NormalizedBody;
+            Preview = new PreviewDocument(MarkdownHtml.Render(body), body, _bodyFromEditor);
             _previewStale = false;
         }
         catch (Exception ex)
