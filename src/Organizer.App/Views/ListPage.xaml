@@ -257,6 +257,22 @@
                     VerticalAlignment="Center"
                     Orientation="Horizontal"
                     Spacing="8">
+                    <!--  Chevron: hides / shows the milestone's tasks and the sub-tasks  -->
+                    <Button
+                        Width="22"
+                        Height="22"
+                        MinWidth="0"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Command="{x:Bind ToggleExpandedCommand}"
+                        IsEnabled="{x:Bind CanExpand, Mode=OneWay}"
+                        Opacity="{x:Bind ExpanderOpacity, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ExpanderToolTip, Mode=OneWay}"
+                        Visibility="{x:Bind ExpanderVisibility, Mode=OneWay}">
+                        <FontIcon FontSize="10" Glyph="{x:Bind ExpanderGlyph, Mode=OneWay}" />
+                    </Button>
                     <FontIcon
                         FontSize="14"
                         Glyph="&#xE7C1;"
@@ -576,6 +592,23 @@
                     Content="Hide completed"
                     IsChecked="{x:Bind ViewModel.HideCompleted, Mode=TwoWay}"
                     Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}" />
+                <StackPanel
+                    Orientation="Horizontal"
+                    Spacing="8"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.IsTasks)}">
+                    <Button Command="{x:Bind ViewModel.CollapseAllCommand}" ToolTipService.ToolTip="Hide the tasks of every milestone and every task's sub-tasks">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="12" Glyph="&#xE70E;" />
+                            <TextBlock Text="Collapse all" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{x:Bind ViewModel.ExpandAllCommand}" ToolTipService.ToolTip="Show them all again">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="12" Glyph="&#xE70D;" />
+                            <TextBlock Text="Expand all" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
                 <StackPanel
                     Orientation="Horizontal"
                     Spacing="12"

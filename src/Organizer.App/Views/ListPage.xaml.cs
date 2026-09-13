@@ -121,6 +121,14 @@ public sealed partial class ListPage : Page, IFindTarget
                 e.Handled = true;
                 sub.Done = !sub.Done;
                 break;
+            case VirtualKey.Left when row is TaskRowVm { CanExpand: true, IsExpanded: true } open:
+                e.Handled = true;
+                open.IsExpanded = false;
+                break;
+            case VirtualKey.Right when row is TaskRowVm { CanExpand: true, IsExpanded: false } closed:
+                e.Handled = true;
+                closed.IsExpanded = true;
+                break;
             case VirtualKey.Space when row is TaskRowVm task:
                 e.Handled = true;
                 if (task.CanToggleDone)

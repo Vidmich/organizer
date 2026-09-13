@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Organizer.App.Services;
 using Organizer.Core.Markdown;
@@ -224,6 +225,61 @@ public sealed partial class TaskRowVm : ItemRowVm
 
     /// <summary>The checkbox items of the body (<see cref="Checklist"/>), shown as rows under this one. Instances are kept across refreshes.</summary>
     public List<SubTaskRowVm> SubTasks { get; } = [];
+
+    /// <summary>False while the rows under this one (a milestone's tasks, the sub-tasks) are hidden. The page remembers the collapsed ids.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpanderGlyph))]
+    [NotifyPropertyChangedFor(nameof(ExpanderToolTip))]
+    public partial bool IsExpanded { get; set; } = true;
+
+    /// <summary>True when there are rows under this one to hide or show (the chevron is live).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpanderOpacity))]
+    public partial bool CanExpand { get; set; }
+
+    /// <summary>The chevron's slot: present for every milestone (so their titles line up) and for a task with sub-tasks.</summary>
+    [ObservableProperty]
+    public partial Visibility ExpanderVisibility { get; set; } = Visibility.Collapsed;
+
+    public double ExpanderOpacity => CanExpand ? 1 : 0;
+
+    public string ExpanderGlyph => IsExpanded ? "\uE70D" : "\uE76C";
+
+    public string ExpanderToolTip => IsExpanded ? "Collapse" : "Expand";
+
+    /// <summary>Told by the page on every rebuild whether the row has rows under it right now.</summary>
+    public void SetExpander(bool hasChildRows)
+    {
+        CanExpand = hasChildRows;
+        ExpanderVisibility = hasChildRows || IsMilestone ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private bool _settingExpanded;
+
+    /// <summary>Sets the state without telling the page (it is the page restoring or setting it).</summary>
+    internal void SetExpandedQuietly(bool expanded)
+    {
+        _settingExpanded = true;
+        try
+        {
+            IsExpanded = expanded;
+        }
+        finally
+        {
+            _settingExpanded = false;
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleExpanded() => IsExpanded = !IsExpanded;
+
+    partial void OnIsExpandedChanged(bool value)
+    {
+        if (!_settingExpanded)
+        {
+            Owner.OnExpandedChanged(this);
+        }
+    }
 
     /// <summary>False for a milestone with tasks: its Done follows them (see <see cref="MilestoneState"/>).</summary>
     [ObservableProperty]

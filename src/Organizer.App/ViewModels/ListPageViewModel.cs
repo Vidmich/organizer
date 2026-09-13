@@ -66,6 +66,9 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private readonly Dictionary<Item, ItemRowVm> _rows = new(ReferenceEqualityComparer.Instance);
     private readonly TaskGroupHeaderVm _unscheduled = new();
     private readonly List<ItemRowVm> _selected = [];
+
+    /// <summary>Ids of the collapsed task rows (kept in <see cref="StateCache"/>, so they survive navigating away and back).</summary>
+    private readonly HashSet<int> _collapsed = [];
     private bool _restoring;
     private bool _disposed;
 
@@ -91,7 +94,9 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         Type = List.Type;
         Glyph = Folder is null ? TreeGlyphs.ForList(List.Type) : TreeGlyphs.NoteFolder;
         SortOptions = BuildSortOptions(List.Type);
+        _restoring = true; // the default sort must not run ApplyView yet: that would overwrite the remembered view state before RestoreState reads it
         SelectedSort = SortOptions[0];
+        _restoring = false;
         RefreshHeader();
         InitializeKanban();
 
@@ -315,6 +320,11 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             Note note => new NoteRowVm(this, note),
             _ => throw new NotSupportedException($"Unknown item type {item.GetType().Name}."),
         };
+        if (row is TaskRowVm taskRow && _collapsed.Contains(item.Id))
+        {
+            taskRow.SetExpandedQuietly(false);
+        }
+
         _rows[item] = row;
         return row;
     }
@@ -385,7 +395,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         HasRows = shown > 0;
         CountText = shown == _rows.Count ? Plural(_rows.Count, Noun) : $"{Plural(_rows.Count, Noun)} · {shown} shown";
         ClosedCount = IsIssues ? _rows.Keys.OfType<Issue>().Count(i => i.Status == IssueStatus.Closed) : 0;
-        StateCache[ScopePath] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted);
+        StateCache[ScopePath] = new ViewState(SelectedSort.Key, FilterText, StatusFilterIndex, HideCompleted, _collapsed);
     }
 
     private List<object> BuildFlatRows(SearchMatcher filter)
@@ -478,20 +488,34 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         var result = new List<object>(all.Count + 1);
         bool grouped = milestones.Count > 0;
 
-        // A task is followed by the checkbox items of its body (hidden when done and completed ones are hidden).
-        void AddWithSubTasks(TaskRowVm task, bool indented)
+        // Collapsed rows hide what is under them, except while the quick filter is on: a match must never be hidden.
+        bool filtering = !string.IsNullOrWhiteSpace(FilterText);
+        bool Open(TaskRowVm r) => r.IsExpanded || filtering;
+
+        // A task is followed by the checkbox items of its body (hidden when done and completed ones are hidden,
+        // or when the task is collapsed). Returns how many sub-tasks the task could show.
+        int AddWithSubTasks(TaskRowVm task, bool indented)
         {
             task.SetIndent(indented);
             result.Add(task);
+            int shown = 0;
             foreach (SubTaskRowVm sub in task.SubTasks)
             {
                 if (!(HideCompleted && sub.Done))
                 {
-                    sub.SetIndent(indented);
-                    result.Add(sub);
+                    shown++;
+                    if (Open(task))
+                    {
+                        sub.SetIndent(indented);
+                        result.Add(sub);
+                    }
                 }
             }
+
+            return shown;
         }
+
+        void AddTask(TaskRowVm task, bool indented) => task.SetExpander(AddWithSubTasks(task, indented) > 0);
 
         foreach (TaskRowVm milestone in milestones)
         {
@@ -505,10 +529,14 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             }
 
             visibleKids.Sort(SelectedSort.Comparison);
-            AddWithSubTasks(milestone, false);
-            foreach (TaskRowVm kid in visibleKids)
+            int subTasks = AddWithSubTasks(milestone, false);
+            milestone.SetExpander(subTasks > 0 || visibleKids.Count > 0);
+            if (Open(milestone))
             {
-                AddWithSubTasks(kid, true);
+                foreach (TaskRowVm kid in visibleKids)
+                {
+                    AddTask(kid, true);
+                }
             }
         }
 
@@ -524,11 +552,50 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
             foreach (TaskRowVm task in visibleUnscheduled)
             {
-                AddWithSubTasks(task, grouped);
+                AddTask(task, grouped);
             }
         }
 
         return result;
+    }
+
+    /// <summary>A row was collapsed or expanded by the user: remember it and hide / show what is under it.</summary>
+    internal void OnExpandedChanged(TaskRowVm row)
+    {
+        if (row.IsExpanded)
+        {
+            _collapsed.Remove(row.Id);
+        }
+        else
+        {
+            _collapsed.Add(row.Id);
+        }
+
+        ApplyView(reset: false);
+    }
+
+    /// <summary>Collapses every milestone and task that has rows under it.</summary>
+    [RelayCommand]
+    private void CollapseAll() => SetAllExpanded(false);
+
+    /// <summary>Expands every collapsed row.</summary>
+    [RelayCommand]
+    private void ExpandAll() => SetAllExpanded(true);
+
+    private void SetAllExpanded(bool expanded)
+    {
+        _collapsed.Clear();
+        foreach (TaskRowVm row in _rows.Values.OfType<TaskRowVm>())
+        {
+            bool open = expanded || !row.CanExpand; // a row with nothing under it stays open, so it shows what it gets later
+            row.SetExpandedQuietly(open);
+            if (!open)
+            {
+                _collapsed.Add(row.Id);
+            }
+        }
+
+        ApplyView(reset: false);
     }
 
     /// <summary>Turns <see cref="Rows"/> into <paramref name="desired"/> with removes, moves and inserts only.</summary>
@@ -560,6 +627,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             FilterText = state.Filter;
             StatusFilterIndex = state.StatusFilter;
             HideCompleted = state.HideCompleted;
+            _collapsed.UnionWith(state.Collapsed);
         }
         finally
         {
@@ -1481,5 +1549,5 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         }
     }
 
-    private sealed record ViewState(string SortKey, string Filter, int StatusFilter, bool HideCompleted);
+    private sealed record ViewState(string SortKey, string Filter, int StatusFilter, bool HideCompleted, HashSet<int> Collapsed);
 }
