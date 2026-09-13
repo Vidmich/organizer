@@ -248,6 +248,18 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial ParentOption? Parent { get; set; }
 
+    // ----- a milestone's tasks ------------------------------------------------------------------
+
+    /// <summary>The tasks assigned to this milestone, in the list's manual order (see <see cref="MilestoneTaskVm"/>).</summary>
+    public ObservableCollection<MilestoneTaskVm> MilestoneTasks { get; } = [];
+
+    /// <summary>The tasks pane is shown for a saved milestone (nothing can be assigned to a draft yet).</summary>
+    public bool ShowsMilestoneTasks => Model is TaskItem { IsMilestone: true } && !IsDraft;
+
+    /// <summary>"2 of 5 done" / "No tasks yet".</summary>
+    [ObservableProperty]
+    public partial string MilestoneTasksSummary { get; set; } = "";
+
     // ----- read-only info -----------------------------------------------------------------------
 
     [ObservableProperty]
@@ -389,6 +401,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         UpdateTitleBar();
         RenderPreviewNow();
         RefreshDoneState();
+        RefreshMilestoneTasks();
     }
 
     /// <summary>Re-evaluates whether Done follows the milestone's tasks (their set may have changed).</summary>
@@ -468,6 +481,100 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
 
         Parent = ParentOptions.FirstOrDefault(o => o.Id == selectedId) ?? ParentOptions[0];
+    }
+
+    /// <summary>
+    /// Rebuilds <see cref="MilestoneTasks"/> from the list: rows of tasks that stay are kept (and
+    /// re-read), the rest are added or removed, and the order follows the list's manual order.
+    /// </summary>
+    private void RefreshMilestoneTasks()
+    {
+        OnPropertyChanged(nameof(ShowsMilestoneTasks));
+        if (!ShowsMilestoneTasks || CurrentList is not { } list)
+        {
+            MilestoneTasks.Clear();
+            MilestoneTasksSummary = "";
+            return;
+        }
+
+        List<TaskItem> tasks = list.Items.OfType<TaskItem>()
+            .Where(t => !t.IsMilestone && t.ParentId == Model.Id)
+            .OrderBy(t => t.Order)
+            .ThenBy(t => t.Id)
+            .ToList();
+        for (int i = MilestoneTasks.Count - 1; i >= 0; i--)
+        {
+            if (!tasks.Any(t => t.Id == MilestoneTasks[i].Id))
+            {
+                MilestoneTasks.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < tasks.Count; i++)
+        {
+            TaskItem task = tasks[i];
+            int at = -1;
+            for (int j = 0; j < MilestoneTasks.Count && at < 0; j++)
+            {
+                if (MilestoneTasks[j].Id == task.Id)
+                {
+                    at = j;
+                }
+            }
+
+            if (at < 0)
+            {
+                MilestoneTasks.Insert(i, new MilestoneTaskVm(this, task));
+            }
+            else
+            {
+                if (at != i)
+                {
+                    MilestoneTasks.Move(at, i);
+                }
+
+                MilestoneTasks[i].Attach(task);
+            }
+        }
+
+        int done = tasks.Count(t => t.Done);
+        MilestoneTasksSummary = tasks.Count == 0 ? "No tasks yet" : $"{done} of {tasks.Count} done";
+    }
+
+    /// <summary>The Done checkbox of a row in <see cref="MilestoneTasks"/>: saves the task; this milestone's own Done then follows (see <see cref="MilestoneState"/>).</summary>
+    internal void SetMilestoneTaskDone(MilestoneTaskVm row, bool done) => _ = RunAsync(done ? "Mark done" : "Mark not done", async () =>
+    {
+        if (_repository is null)
+        {
+            row.Refresh();
+            return;
+        }
+
+        row.Model.Done = done;
+        try
+        {
+            await _repository.SaveItemAsync(row.Model);
+        }
+        finally
+        {
+            row.Refresh(); // back to what was saved (or not)
+        }
+    });
+
+    /// <summary>The "New task" button of the tasks pane: opens a draft task already assigned to this milestone.</summary>
+    [RelayCommand]
+    private Task NewMilestoneTask() => RunAsync("Create task", () => CurrentList is { } list && ShowsMilestoneTasks
+        ? _owner.StartDraftAsync(list, new TaskItem { ParentId = Model.Id })
+        : Task.CompletedTask);
+
+    /// <summary>Opens the page of a task in the tasks pane.</summary>
+    [RelayCommand]
+    private void OpenMilestoneTask(MilestoneTaskVm? row)
+    {
+        if (row is not null)
+        {
+            _owner.OpenItem(row.Model);
+        }
     }
 
     private static void ReplaceAll(ObservableCollection<string> target, IEnumerable<string> source)
@@ -790,6 +897,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             }
 
             FollowDerivedDone(); // a milestone with tasks keeps the Done its tasks dictate
+            RefreshMilestoneTasks(); // the item may have become a milestone, or stopped being one
             clean = true;
             return true;
         }
@@ -1013,11 +1121,12 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
                 return;
         }
 
-        if (e.List is not null && ReferenceEquals(e.List, CurrentList)
+        if ((ReferenceEquals(e.List, CurrentList) || ReferenceEquals(e.PreviousList, CurrentList)) && CurrentList is not null
             && e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemChanged or ChangeKind.ItemRemoved or ChangeKind.ItemMoved)
         {
             RefreshParentOptions();
             RefreshDoneState(); // a task may have joined or left this milestone
+            RefreshMilestoneTasks();
         }
     }
 
@@ -1090,6 +1199,8 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
             RefreshInfo();
             RefreshParentOptions();
+            RefreshDoneState();
+            RefreshMilestoneTasks(); // the reload may have swapped or changed the milestone's tasks
         }
         else
         {

@@ -297,6 +297,15 @@ public sealed partial class ItemPage : Page, INavigationGuard
 
     // ----- preview links ------------------------------------------------------------------------
 
+    /// <summary>A click (or Enter) on a row of the milestone's tasks opens that task; the checkbox handles its own clicks.</summary>
+    private void MilestoneTasksView_ItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is MilestoneTaskVm row)
+        {
+            ViewModel.OpenMilestoneTaskCommand.Execute(row);
+        }
+    }
+
     private void Preview_LinkActivated(object? sender, string href)
     {
         try
