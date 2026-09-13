@@ -69,6 +69,8 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
 
     /// <summary>Ids of the collapsed task rows (kept in <see cref="StateCache"/>, so they survive navigating away and back).</summary>
     private readonly HashSet<int> _collapsed = [];
+    /// <summary>True while no view state was remembered for this list yet: done tasks then start collapsed.</summary>
+    private bool _collapseDone = true;
     private bool _restoring;
     private bool _disposed;
 
@@ -320,9 +322,17 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             Note note => new NoteRowVm(this, note),
             _ => throw new NotSupportedException($"Unknown item type {item.GetType().Name}."),
         };
-        if (row is TaskRowVm taskRow && _collapsed.Contains(item.Id))
+        if (row is TaskRowVm taskRow)
         {
-            taskRow.SetExpandedQuietly(false);
+            if (_collapseDone && taskRow.Model.Done)
+            {
+                _collapsed.Add(item.Id); // the default for a finished task; remembered like a toggle by the user from here on
+            }
+
+            if (_collapsed.Contains(item.Id))
+            {
+                taskRow.SetExpandedQuietly(false);
+            }
         }
 
         _rows[item] = row;
@@ -620,6 +630,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _collapseDone = false;
         _restoring = true;
         try
         {
