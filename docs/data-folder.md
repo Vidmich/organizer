@@ -43,6 +43,10 @@ synced with any tool. The app watches the folder and picks up outside changes wh
 - Folders whose name starts with `.` and files that are not `NNNN-….md` (or that start with `_`) are ignored,
   so attachments and images can live next to the items and be linked from their bodies with relative links
   (`![sketch](sketch.png)`).
+- Each project folder gets a `.index.json`: a cache of the project's items and metadata with the last-write
+  time and length of each file. Starting the app reads that one file per project and only the item files
+  that changed since (by time or length); the index is rewritten after such a start. It is safe to delete
+  (the next start reads every file and writes a new one) and never authoritative: the Markdown files are.
 
 ## Item file
 

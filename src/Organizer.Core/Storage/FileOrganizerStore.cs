@@ -88,8 +88,10 @@ public sealed class FileOrganizerStore : IOrganizerStore
         string name = Path.GetFileName(projectPath);
         var project = new Project(name, projectPath);
 
+        // Files unchanged since the index was written come from it; the rest are read.
+        var index = ProjectIndex.Load(projectPath, _logger);
         string metaPath = Path.Combine(projectPath, Project.MetadataFileName);
-        var meta = await ReadProjectMetadataAsync(metaPath, ct).ConfigureAwait(false);
+        var meta = ReadProjectMetadata(metaPath, index);
         if (meta is not null)
         {
             project.IsDefault = meta.IsDefault;
@@ -107,14 +109,23 @@ public sealed class FileOrganizerStore : IOrganizerStore
                 continue;
             }
 
-            await LoadListAsync(project, dir, ct).ConfigureAwait(false);
+            await LoadListAsync(project, dir, index, ct).ConfigureAwait(false);
         }
 
         SortLists(project);
+        if (index.Changed)
+        {
+            await index.SaveAsync(ct).ConfigureAwait(false);
+        }
+
         return project;
     }
 
-    public async Task<ItemList?> LoadListAsync(Project project, string listPath, CancellationToken ct = default)
+    public Task<ItemList?> LoadListAsync(Project project, string listPath, CancellationToken ct = default) =>
+        LoadListAsync(project, listPath, index: null, ct);
+
+    /// <summary>Loads a list, taking unchanged items from <paramref name="index"/> when one is given (a project load).</summary>
+    private async Task<ItemList?> LoadListAsync(Project project, string listPath, ProjectIndex? index, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(project);
         listPath = PathGuard.EnsureUnder(project.Path, PathGuard.Normalize(listPath));
@@ -124,7 +135,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
 
         string name = Path.GetFileName(listPath);
-        var meta = await ReadListMetadataAsync(listPath, ct).ConfigureAwait(false);
+        var meta = ReadListMetadata(listPath, index);
         var list = new ItemList(project, name, meta.Type, listPath)
         {
             NextId = meta.NextId,
@@ -139,15 +150,15 @@ public sealed class FileOrganizerStore : IOrganizerStore
                 ct.ThrowIfCancellationRequested();
                 if (!IsIgnoredFolder(dir))
                 {
-                    await LoadFolderAsync(list, null, dir, ct).ConfigureAwait(false);
+                    await LoadFolderAsync(list, null, dir, index, ct).ConfigureAwait(false);
                 }
             }
         }
 
-        foreach (string file in ItemFiles(list))
+        foreach (FileInfo file in ItemFiles(list))
         {
             ct.ThrowIfCancellationRequested();
-            var item = await LoadItemAsync(list, file, ct).ConfigureAwait(false);
+            var item = LoadItem(list, file, index);
             if (item is not null)
             {
                 list.Items.Add(item);
@@ -169,15 +180,22 @@ public sealed class FileOrganizerStore : IOrganizerStore
         return list;
     }
 
-    public async Task<Item?> LoadItemAsync(ItemList list, string filePath, CancellationToken ct = default)
+    public Task<Item?> LoadItemAsync(ItemList list, string filePath, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(list);
         filePath = PathGuard.EnsureUnder(list.Path, PathGuard.Normalize(filePath));
-        if (!File.Exists(filePath))
-        {
-            return null;
-        }
+        var file = new FileInfo(filePath);
+        return Task.FromResult(file.Exists ? LoadItem(list, file, index: null) : null);
+    }
 
+    /// <summary>
+    /// Reads one item file (synchronously: the loads run on a worker and small files are read
+    /// faster that way than through overlapped I/O). With an <paramref name="index"/>, an item whose
+    /// file is unchanged comes from there and a freshly read one is recorded.
+    /// </summary>
+    private Item? LoadItem(ItemList list, FileInfo file, ProjectIndex? index)
+    {
+        string filePath = file.FullName;
         string directory = Path.GetDirectoryName(filePath) ?? "";
         NoteFolder? folder = null;
         if (!directory.Equals(list.Path, PathGuard.PathComparison))
@@ -190,19 +208,26 @@ public sealed class FileOrganizerStore : IOrganizerStore
             }
         }
 
-        try
+        Item? item = index?.TryGet(file, list.Type);
+        if (item is null)
         {
-            string text = await File.ReadAllTextAsync(filePath, ct).ConfigureAwait(false);
-            var item = _mapper.ToItem(FrontMatterSerializer.Parse(text), list.Type, filePath);
-            item.List = list;
-            item.Folder = folder;
-            return item;
+            try
+            {
+                string text = File.ReadAllText(filePath);
+                item = _mapper.ToItem(FrontMatterSerializer.Parse(text), list.Type, filePath);
+                index?.Record(file, item);
+            }
+            catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError(ex, "Skipping unreadable item file {File}", filePath);
+                return null;
+            }
         }
-        catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
-        {
-            _logger.LogError(ex, "Skipping unreadable item file {File}", filePath);
-            return null;
-        }
+
+        item.FilePath = filePath;
+        item.List = list;
+        item.Folder = folder;
+        return item;
     }
 
     /// <summary>
@@ -210,10 +235,10 @@ public sealed class FileOrganizerStore : IOrganizerStore
     /// hooks it into <paramref name="parent"/> or the list's top level. Items are not loaded here;
     /// see <see cref="ItemFiles"/>.
     /// </summary>
-    private async Task<NoteFolder> LoadFolderAsync(ItemList list, NoteFolder? parent, string dirPath, CancellationToken ct)
+    private async Task<NoteFolder> LoadFolderAsync(ItemList list, NoteFolder? parent, string dirPath, ProjectIndex? index, CancellationToken ct)
     {
         var folder = new NoteFolder(list, parent, Path.GetFileName(dirPath), dirPath);
-        await ReadFolderMetadataIntoAsync(folder, ct).ConfigureAwait(false);
+        ReadFolderMetadataInto(folder, index);
         IList<NoteFolder> level = parent?.Folders ?? list.Folders;
         level.Add(folder);
         SortFolders(level);
@@ -223,16 +248,24 @@ public sealed class FileOrganizerStore : IOrganizerStore
             ct.ThrowIfCancellationRequested();
             if (!IsIgnoredFolder(dir))
             {
-                await LoadFolderAsync(list, folder, dir, ct).ConfigureAwait(false);
+                await LoadFolderAsync(list, folder, dir, index, ct).ConfigureAwait(false);
             }
         }
 
         return folder;
     }
 
-    /// <summary>Every item file of the list: the ones at the top level, then the ones in each folder.</summary>
-    private static IEnumerable<string> ItemFiles(ItemList list) =>
-        ItemFilesIn(list.Path).Concat(list.AllFolders().SelectMany(f => ItemFilesIn(f.Path)));
+    /// <summary>
+    /// Every item file of the list: the ones at the top level, then the ones in each folder. The
+    /// directory listing already carries each file's time and length, which the index compares.
+    /// </summary>
+    private static IEnumerable<FileInfo> ItemFiles(ItemList list) =>
+        ItemFileInfosIn(list.Path).Concat(list.AllFolders().SelectMany(f => ItemFileInfosIn(f.Path)));
+
+    private static IEnumerable<FileInfo> ItemFileInfosIn(string directory) =>
+        Directory.Exists(directory)
+            ? new DirectoryInfo(directory).EnumerateFiles("*.md").Where(f => SlugHelper.TryParseItemFileName(f.Name, out _, out _))
+            : [];
 
     /// <summary>The <c>NNNN-slug.md</c> files directly in <paramref name="directory"/>.</summary>
     private static IEnumerable<string> ItemFilesIn(string directory) =>
@@ -648,7 +681,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
     /// <summary>Rewrites <c>_list.md</c> with the list's current order, keeping description and unknown fields.</summary>
     private async Task WriteListOrderAsync(ItemList list, CancellationToken ct)
     {
-        var meta = await ReadListMetadataAsync(list.Path, ct).ConfigureAwait(false);
+        var meta = ReadListMetadata(list.Path, index: null);
         meta.Type = list.Type;
         meta.NextId = Math.Max(meta.NextId, list.NextId);
         meta.Order = list.Order;
@@ -810,7 +843,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
         try
         {
             Directory.CreateDirectory(list.Path);
-            var meta = await ReadListMetadataAsync(list.Path, ct).ConfigureAwait(false);
+            var meta = ReadListMetadata(list.Path, index: null);
 
             int id = Math.Max(Math.Max(meta.NextId, list.NextId), Math.Max(MaxItemId(list), MaxItemIdOnDisk(list.Path)) + 1);
             item.Id = id;
@@ -908,7 +941,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
             Rebase(project, actual);
         }
 
-        var meta = await ReadProjectMetadataAsync(Path.Combine(actual, Project.MetadataFileName), ct).ConfigureAwait(false);
+        var meta = ReadProjectMetadata(Path.Combine(actual, Project.MetadataFileName), index: null);
         project.Description = meta?.Description ?? "";
         project.Created = meta?.Created ?? default;
         project.IsDefault = (meta?.IsDefault ?? false) || project.Name.Equals(Project.DefaultName, PathGuard.PathComparison);
@@ -954,7 +987,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
             return null;
         }
 
-        var meta = await ReadListMetadataAsync(actual, ct).ConfigureAwait(false);
+        var meta = ReadListMetadata(actual, index: null);
         if (meta.Type != list.Type)
         {
             // The type is immutable and the items are of another class: rebuild the list from scratch.
@@ -978,7 +1011,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
 
         var seen = new HashSet<string>(PathGuard.PathComparer);
-        foreach (string file in ItemFiles(list).ToList())
+        foreach (string file in ItemFiles(list).Select(f => f.FullName).ToList())
         {
             ct.ThrowIfCancellationRequested();
             seen.Add(file);
@@ -1015,7 +1048,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
             NoteFolder? existing = level.FirstOrDefault(f => f.Path.Equals(dir, PathGuard.PathComparison));
             if (existing is null)
             {
-                existing = await LoadFolderAsync(list, parent, dir, ct).ConfigureAwait(false);
+                existing = await LoadFolderAsync(list, parent, dir, index: null, ct).ConfigureAwait(false);
             }
             else
             {
@@ -1025,7 +1058,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
                     Rebase(existing, dir);
                 }
 
-                await ReadFolderMetadataIntoAsync(existing, ct).ConfigureAwait(false);
+                ReadFolderMetadataInto(existing, index: null);
                 await ReloadFoldersAsync(list, existing, dir, ct).ConfigureAwait(false);
             }
 
@@ -1165,17 +1198,35 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
     }
 
-    private async Task<ProjectMetadata?> ReadProjectMetadataAsync(string metaPath, CancellationToken ct)
+    /// <summary>An index entry for a metadata file; <paramref name="more"/> fills the kind-specific fields.</summary>
+    private static IndexedMetadata MetadataEntry(string description, DateTimeOffset created, Action<IndexedMetadata>? more)
     {
-        if (!File.Exists(metaPath))
+        var entry = new IndexedMetadata { Description = description };
+        (entry.Created, entry.CreatedOffset) = IndexedTime.From(created);
+        more?.Invoke(entry);
+        return entry;
+    }
+
+    /// <summary>Reads <c>_project.md</c> (from <paramref name="index"/> when unchanged); null when it is missing or unreadable.</summary>
+    private ProjectMetadata? ReadProjectMetadata(string metaPath, ProjectIndex? index)
+    {
+        var file = new FileInfo(metaPath);
+        if (!file.Exists)
         {
             return null;
         }
 
+        if (index?.TryGetMetadata(file, MetadataKind.Project) is { } cached)
+        {
+            return new ProjectMetadata { Description = cached.Description, Created = IndexedTime.To(cached.Created, cached.CreatedOffset), IsDefault = cached.IsDefault ?? false };
+        }
+
         try
         {
-            string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
-            return _mapper.ToProjectMetadata(FrontMatterSerializer.Parse(text), Path.GetDirectoryName(metaPath));
+            var meta = _mapper.ToProjectMetadata(FrontMatterSerializer.Parse(File.ReadAllText(metaPath)), Path.GetDirectoryName(metaPath));
+            // The project keeps no extra fields, so the index can stand in for the file regardless of them.
+            index?.RecordMetadata(file, MetadataKind.Project, MetadataEntry(meta.Description, meta.Created, e => e.IsDefault = meta.IsDefault));
+            return meta;
         }
         catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
         {
@@ -1190,17 +1241,40 @@ public sealed class FileOrganizerStore : IOrganizerStore
         return WriteTextAsync(path, FrontMatterSerializer.Write(_mapper.ToDocument(meta)), ct);
     }
 
-    /// <summary>Reads <c>_list.md</c>; when it is missing, infers type from the folder name and nextId from the files.</summary>
-    private async Task<ListMetadata> ReadListMetadataAsync(string listPath, CancellationToken ct)
+    /// <summary>
+    /// Reads <c>_list.md</c> (from <paramref name="index"/> when unchanged; only a load may pass one,
+    /// the rewrites need the extra fields the index does not keep); when it is missing, infers type
+    /// from the folder name and nextId from the files.
+    /// </summary>
+    private ListMetadata ReadListMetadata(string listPath, ProjectIndex? index)
     {
         string metaPath = Path.Combine(listPath, ItemList.MetadataFileName);
         string folderName = Path.GetFileName(listPath);
-        if (File.Exists(metaPath))
+        var file = new FileInfo(metaPath);
+        if (file.Exists)
         {
+            if (index?.TryGetMetadata(file, MetadataKind.List) is { } cached)
+            {
+                return new ListMetadata
+                {
+                    Description = cached.Description,
+                    Created = IndexedTime.To(cached.Created, cached.CreatedOffset),
+                    Type = EnumNames.TryParse(cached.Type, out ListType type) ? type : ItemMapper.InferListType(folderName),
+                    NextId = cached.NextId ?? 1,
+                    Order = cached.Order ?? 0,
+                };
+            }
+
             try
             {
-                string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
-                return _mapper.ToListMetadata(FrontMatterSerializer.Parse(text), folderName);
+                var meta = _mapper.ToListMetadata(FrontMatterSerializer.Parse(File.ReadAllText(metaPath)), folderName);
+                index?.RecordMetadata(file, MetadataKind.List, MetadataEntry(meta.Description, meta.Created, e =>
+                {
+                    e.Type = EnumNames.ToName(meta.Type);
+                    e.NextId = meta.NextId;
+                    e.Order = meta.Order;
+                }));
+                return meta;
             }
             catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
             {
@@ -1229,20 +1303,29 @@ public sealed class FileOrganizerStore : IOrganizerStore
         Created = list.Created,
     };
 
-    private async Task ReadFolderMetadataIntoAsync(NoteFolder folder, CancellationToken ct)
+    /// <summary>Reads <c>_folder.md</c> into the folder (from <paramref name="index"/> when unchanged; a folder with extra fields is always read).</summary>
+    private void ReadFolderMetadataInto(NoteFolder folder, ProjectIndex? index)
     {
         string metaPath = Path.Combine(folder.Path, NoteFolder.MetadataFileName);
         FolderMetadata? meta = null;
-        if (File.Exists(metaPath))
+        var file = new FileInfo(metaPath);
+        if (file.Exists)
         {
-            try
+            if (index?.TryGetMetadata(file, MetadataKind.Folder) is { } cached)
             {
-                string text = await File.ReadAllTextAsync(metaPath, ct).ConfigureAwait(false);
-                meta = _mapper.ToFolderMetadata(FrontMatterSerializer.Parse(text), folder.Path);
+                meta = new FolderMetadata { Description = cached.Description, Created = IndexedTime.To(cached.Created, cached.CreatedOffset) };
             }
-            catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+            else
             {
-                _logger.LogError(ex, "Ignoring unreadable {File}", metaPath);
+                try
+                {
+                    meta = _mapper.ToFolderMetadata(FrontMatterSerializer.Parse(File.ReadAllText(metaPath)), folder.Path);
+                    index?.RecordMetadata(file, MetadataKind.Folder, meta.ExtraFields.Count > 0 ? null : MetadataEntry(meta.Description, meta.Created, null));
+                }
+                catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
+                {
+                    _logger.LogError(ex, "Ignoring unreadable {File}", metaPath);
+                }
             }
         }
 

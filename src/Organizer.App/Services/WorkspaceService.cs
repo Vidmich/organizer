@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Organizer.Core.Search;
 using Organizer.Core.Storage;
@@ -44,6 +46,7 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
             var repository = new OrganizerRepository(store, _loggers.CreateLogger<OrganizerRepository>());
             var watcher = new DataFolderWatcher(repository, logger: _loggers.CreateLogger<DataFolderWatcher>());
             watcher.SyncFailed += OnSyncFailed;
+            long started = Stopwatch.GetTimestamp();
             try
             {
                 await repository.LoadAsync(ct).ConfigureAwait(false);
@@ -60,7 +63,9 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
             Repository = repository;
             Watcher = watcher;
             _search = new SearchService(repository, _loggers.CreateLogger<SearchService>());
-            _logger.LogInformation("Opened data folder {Path} ({Projects} projects)", store.RootPath, repository.Projects.Count);
+            _logger.LogInformation(
+                "Opened data folder {Path} ({Projects} projects, {Items} items) in {Elapsed} ms",
+                store.RootPath, repository.Projects.Count, repository.Projects.Sum(p => p.Lists.Sum(l => l.Items.Count)), Stopwatch.GetElapsedTime(started).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture));
         }
         finally
         {
