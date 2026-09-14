@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Page
     x:Class="Organizer.App.Views.ItemPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -61,6 +61,111 @@
             <Setter Property="TokenDelimiter" Value="," />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
         </Style>
+
+        <!--  Task of a milestone (the tasks pane of a milestone's page)  -->
+        <DataTemplate x:Key="MilestoneTaskRowTemplate" x:DataType="vm:MilestoneTaskVm">
+            <Grid MinHeight="36" ColumnDefinitions="28,*,Auto,120,Auto" ColumnSpacing="8">
+                <CheckBox
+                    MinWidth="0"
+                    Padding="0"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    IsChecked="{x:Bind Done, Mode=TwoWay}"
+                    ToolTipService.ToolTip="Done" />
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <!--  Chevron: hides / shows the sub-tasks; the slot stays so titles line up  -->
+                    <Button
+                        Width="22"
+                        Height="22"
+                        MinWidth="0"
+                        Padding="0"
+                        VerticalAlignment="Center"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Command="{x:Bind ToggleExpandedCommand}"
+                        IsEnabled="{x:Bind CanExpand, Mode=OneWay}"
+                        Opacity="{x:Bind ExpanderOpacity, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ExpanderToolTip, Mode=OneWay}">
+                        <FontIcon FontSize="10" Glyph="{x:Bind ExpanderGlyph, Mode=OneWay}" />
+                    </Button>
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Opacity="{x:Bind local:BindingHelpers.DimWhen(Done), Mode=OneWay}"
+                        Text="{x:Bind Title, Mode=OneWay}"
+                        TextDecorations="{x:Bind local:BindingHelpers.StrikeWhen(Done), Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis"
+                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind IdText, Mode=OneWay}" />
+                </StackPanel>
+                <TextBlock
+                    Grid.Column="2"
+                    Style="{StaticResource SecondaryText}"
+                    Text="{x:Bind ProgressText, Mode=OneWay}"
+                    ToolTipService.ToolTip="Sub-tasks done"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ShowsProgress), Mode=OneWay}" />
+                <Grid Grid.Column="3" VerticalAlignment="Center">
+                    <TextBlock
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind DueText, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsOverdue), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        Text="{x:Bind DueText, Mode=OneWay}"
+                        ToolTipService.ToolTip="Overdue"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsOverdue), Mode=OneWay}" />
+                </Grid>
+                <StackPanel
+                    Grid.Column="4"
+                    MinWidth="80"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Ellipse
+                        Width="10"
+                        Height="10"
+                        VerticalAlignment="Center"
+                        Fill="{x:Bind Priority.Brush, Mode=OneWay}"
+                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(Priority.HasBrush), Mode=OneWay}" />
+                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind Priority.Text, Mode=OneWay}" />
+                </StackPanel>
+            </Grid>
+        </DataTemplate>
+
+        <!--  Sub-task: a checkbox item of the task's body, under the task  -->
+        <DataTemplate x:Key="MilestoneSubTaskRowTemplate" x:DataType="vm:MilestoneSubTaskVm">
+            <Grid
+                MinHeight="30"
+                Margin="36,0,0,0"
+                ColumnDefinitions="28,*"
+                ColumnSpacing="8">
+                <CheckBox
+                    MinWidth="0"
+                    Padding="0"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    IsChecked="{x:Bind Done, Mode=TwoWay}"
+                    ToolTipService.ToolTip="Sub-task done" />
+                <TextBlock
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Opacity="{x:Bind local:BindingHelpers.DimWhen(Done), Mode=OneWay}"
+                    Text="{x:Bind Text, Mode=OneWay}"
+                    TextDecorations="{x:Bind local:BindingHelpers.StrikeWhen(Done), Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis"
+                    ToolTipService.ToolTip="{x:Bind Text, Mode=OneWay}" />
+            </Grid>
+        </DataTemplate>
+
+        <local:MilestoneRowTemplateSelector
+            x:Key="MilestoneRowTemplateSelector"
+            SubTaskTemplate="{StaticResource MilestoneSubTaskRowTemplate}"
+            TaskTemplate="{StaticResource MilestoneTaskRowTemplate}" />
     </Page.Resources>
 
     <Grid Padding="24,12,24,12" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
@@ -446,11 +551,12 @@
                 <ListView
                     x:Name="MilestoneTasksView"
                     Grid.Row="1"
-                    MaxHeight="240"
+                    MaxHeight="320"
                     Margin="-12,0,-12,0"
                     IsItemClickEnabled="True"
                     ItemClick="MilestoneTasksView_ItemClick"
-                    ItemsSource="{x:Bind ViewModel.MilestoneTasks}"
+                    ItemTemplateSelector="{StaticResource MilestoneRowTemplateSelector}"
+                    ItemsSource="{x:Bind ViewModel.MilestoneRows}"
                     SelectionMode="None">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem">
@@ -459,66 +565,6 @@
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                         </Style>
                     </ListView.ItemContainerStyle>
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="vm:MilestoneTaskVm">
-                            <Grid MinHeight="36" ColumnDefinitions="28,*,Auto,120,Auto" ColumnSpacing="8">
-                                <CheckBox
-                                    MinWidth="0"
-                                    Padding="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{x:Bind Done, Mode=TwoWay}"
-                                    ToolTipService.ToolTip="Done" />
-                                <StackPanel
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    Orientation="Horizontal"
-                                    Spacing="8">
-                                    <TextBlock
-                                        VerticalAlignment="Center"
-                                        Opacity="{x:Bind local:BindingHelpers.DimWhen(Done), Mode=OneWay}"
-                                        Text="{x:Bind Title, Mode=OneWay}"
-                                        TextDecorations="{x:Bind local:BindingHelpers.StrikeWhen(Done), Mode=OneWay}"
-                                        TextTrimming="CharacterEllipsis"
-                                        ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
-                                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind IdText, Mode=OneWay}" />
-                                </StackPanel>
-                                <TextBlock
-                                    Grid.Column="2"
-                                    Style="{StaticResource SecondaryText}"
-                                    Text="{x:Bind ProgressText, Mode=OneWay}"
-                                    ToolTipService.ToolTip="Sub-tasks done"
-                                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ShowsProgress), Mode=OneWay}" />
-                                <Grid Grid.Column="3" VerticalAlignment="Center">
-                                    <TextBlock
-                                        Style="{StaticResource SecondaryText}"
-                                        Text="{x:Bind DueText, Mode=OneWay}"
-                                        Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsOverdue), Mode=OneWay}" />
-                                    <TextBlock
-                                        VerticalAlignment="Center"
-                                        FontWeight="SemiBold"
-                                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                        Text="{x:Bind DueText, Mode=OneWay}"
-                                        ToolTipService.ToolTip="Overdue"
-                                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsOverdue), Mode=OneWay}" />
-                                </Grid>
-                                <StackPanel
-                                    Grid.Column="4"
-                                    MinWidth="80"
-                                    VerticalAlignment="Center"
-                                    Orientation="Horizontal"
-                                    Spacing="8">
-                                    <Ellipse
-                                        Width="10"
-                                        Height="10"
-                                        VerticalAlignment="Center"
-                                        Fill="{x:Bind Priority.Brush, Mode=OneWay}"
-                                        Visibility="{x:Bind local:BindingHelpers.VisibleWhen(Priority.HasBrush), Mode=OneWay}" />
-                                    <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind Priority.Text, Mode=OneWay}" />
-                                </StackPanel>
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
                 </ListView>
             </Grid>
         </Border>

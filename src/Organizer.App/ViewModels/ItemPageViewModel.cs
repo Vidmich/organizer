@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -251,7 +251,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     // ----- a milestone's tasks ------------------------------------------------------------------
 
     /// <summary>The tasks assigned to this milestone, in the list's manual order (see <see cref="MilestoneTaskVm"/>).</summary>
-    public ObservableCollection<MilestoneTaskVm> MilestoneTasks { get; } = [];
+    private readonly List<MilestoneTaskVm> _milestoneTasks = [];
+
+    /// <summary>What the tasks pane lists: each of <see cref="_milestoneTasks"/> followed by its <see cref="MilestoneSubTaskVm"/> rows while expanded.</summary>
+    public ObservableCollection<object> MilestoneRows { get; } = [];
 
     /// <summary>The tasks pane is shown for a saved milestone (nothing can be assigned to a draft yet).</summary>
     public bool ShowsMilestoneTasks => Model is TaskItem { IsMilestone: true } && !IsDraft;
@@ -484,15 +487,16 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Rebuilds <see cref="MilestoneTasks"/> from the list: rows of tasks that stay are kept (and
-    /// re-read), the rest are added or removed, and the order follows the list's manual order.
+    /// Rebuilds the tasks pane from the list: rows of tasks that stay are kept (and re-read), the
+    /// rest are added or removed, and the order follows the list's manual order.
     /// </summary>
     private void RefreshMilestoneTasks()
     {
         OnPropertyChanged(nameof(ShowsMilestoneTasks));
         if (!ShowsMilestoneTasks || CurrentList is not { } list)
         {
-            MilestoneTasks.Clear();
+            _milestoneTasks.Clear();
+            MilestoneRows.Clear();
             MilestoneTasksSummary = "";
             return;
         }
@@ -502,46 +506,72 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             .OrderBy(t => t.Order)
             .ThenBy(t => t.Id)
             .ToList();
-        for (int i = MilestoneTasks.Count - 1; i >= 0; i--)
-        {
-            if (!tasks.Any(t => t.Id == MilestoneTasks[i].Id))
-            {
-                MilestoneTasks.RemoveAt(i);
-            }
-        }
-
+        _milestoneTasks.RemoveAll(row => !tasks.Any(t => t.Id == row.Id));
         for (int i = 0; i < tasks.Count; i++)
         {
             TaskItem task = tasks[i];
-            int at = -1;
-            for (int j = 0; j < MilestoneTasks.Count && at < 0; j++)
-            {
-                if (MilestoneTasks[j].Id == task.Id)
-                {
-                    at = j;
-                }
-            }
-
+            int at = _milestoneTasks.FindIndex(row => row.Id == task.Id);
             if (at < 0)
             {
-                MilestoneTasks.Insert(i, new MilestoneTaskVm(this, task));
+                _milestoneTasks.Insert(i, new MilestoneTaskVm(this, task));
             }
             else
             {
+                MilestoneTaskVm row = _milestoneTasks[at];
                 if (at != i)
                 {
-                    MilestoneTasks.Move(at, i);
+                    _milestoneTasks.RemoveAt(at);
+                    _milestoneTasks.Insert(i, row);
                 }
 
-                MilestoneTasks[i].Attach(task);
+                row.Attach(task);
             }
         }
 
+        SyncMilestoneRows();
         int done = tasks.Count(t => t.Done);
         MilestoneTasksSummary = tasks.Count == 0 ? "No tasks yet" : $"{done} of {tasks.Count} done";
     }
 
-    /// <summary>The Done checkbox of a row in <see cref="MilestoneTasks"/>: saves the task; this milestone's own Done then follows (see <see cref="MilestoneState"/>).</summary>
+    /// <summary>Brings <see cref="MilestoneRows"/> in line with the tasks and their expanded state, moving rather than re-creating rows.</summary>
+    private void SyncMilestoneRows()
+    {
+        var wanted = new List<object>();
+        foreach (MilestoneTaskVm task in _milestoneTasks)
+        {
+            wanted.Add(task);
+            if (task.IsExpanded)
+            {
+                wanted.AddRange(task.SubTasks);
+            }
+        }
+
+        for (int i = MilestoneRows.Count - 1; i >= 0; i--)
+        {
+            if (!wanted.Contains(MilestoneRows[i]))
+            {
+                MilestoneRows.RemoveAt(i);
+            }
+        }
+
+        for (int i = 0; i < wanted.Count; i++)
+        {
+            int at = MilestoneRows.IndexOf(wanted[i]);
+            if (at < 0)
+            {
+                MilestoneRows.Insert(i, wanted[i]);
+            }
+            else if (at != i)
+            {
+                MilestoneRows.Move(at, i);
+            }
+        }
+    }
+
+    /// <summary>A task row of the pane was expanded or collapsed: its sub-task rows appear or go.</summary>
+    internal void MilestoneRowExpandedChanged() => SyncMilestoneRows();
+
+    /// <summary>The Done checkbox of a task row in the pane: saves the task; this milestone's own Done then follows (see <see cref="MilestoneState"/>).</summary>
     internal void SetMilestoneTaskDone(MilestoneTaskVm row, bool done) => _ = RunAsync(done ? "Mark done" : "Mark not done", async () =>
     {
         if (_repository is null)
@@ -561,19 +591,46 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         }
     });
 
+    /// <summary>A sub-task checkbox of a task row in the pane: saves the task with the rewritten body.</summary>
+    internal void SetMilestoneTaskBody(MilestoneTaskVm row, string body, string action) => _ = RunAsync(action, async () =>
+    {
+        if (_repository is null)
+        {
+            row.Refresh();
+            return;
+        }
+
+        row.Model.Body = body;
+        try
+        {
+            await _repository.SaveItemAsync(row.Model);
+        }
+        finally
+        {
+            row.Refresh(); // back to what was saved (or not)
+            SyncMilestoneRows();
+        }
+    });
+
     /// <summary>The "New task" button of the tasks pane: opens a draft task already assigned to this milestone.</summary>
     [RelayCommand]
     private Task NewMilestoneTask() => RunAsync("Create task", () => CurrentList is { } list && ShowsMilestoneTasks
         ? _owner.StartDraftAsync(list, new TaskItem { ParentId = Model.Id })
         : Task.CompletedTask);
 
-    /// <summary>Opens the page of a task in the tasks pane.</summary>
+    /// <summary>Opens the page of a task in the tasks pane (a sub-task row opens the task it belongs to).</summary>
     [RelayCommand]
-    private void OpenMilestoneTask(MilestoneTaskVm? row)
+    private void OpenMilestoneTask(object? row)
     {
-        if (row is not null)
+        TaskItem? task = row switch
         {
-            _owner.OpenItem(row.Model);
+            MilestoneTaskVm t => t.Model,
+            MilestoneSubTaskVm s => s.Task.Model,
+            _ => null,
+        };
+        if (task is not null)
+        {
+            _owner.OpenItem(task);
         }
     }
 

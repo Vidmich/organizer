@@ -1,4 +1,4 @@
-using Microsoft.UI.Text;
+﻿using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Controls;
@@ -53,6 +53,23 @@ public sealed partial class ListRowTemplateSelector : DataTemplateSelector
         NoteRowVm => NoteTemplate,
         FolderRowVm => FolderTemplate,
         TaskGroupHeaderVm => GroupHeaderTemplate,
+        _ => base.SelectTemplateCore(item),
+    };
+
+    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
+}
+
+/// <summary>Picks the template of a row in the tasks pane of a milestone's page.</summary>
+public sealed partial class MilestoneRowTemplateSelector : DataTemplateSelector
+{
+    public DataTemplate? TaskTemplate { get; set; }
+
+    public DataTemplate? SubTaskTemplate { get; set; }
+
+    protected override DataTemplate? SelectTemplateCore(object item) => item switch
+    {
+        MilestoneTaskVm => TaskTemplate,
+        MilestoneSubTaskVm => SubTaskTemplate,
         _ => base.SelectTemplateCore(item),
     };
 

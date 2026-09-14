@@ -1,4 +1,4 @@
-using CommunityToolkit.WinUI.Controls;
+﻿using CommunityToolkit.WinUI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Input;
@@ -300,10 +300,7 @@ public sealed partial class ItemPage : Page, INavigationGuard
     /// <summary>A click (or Enter) on a row of the milestone's tasks opens that task; the checkbox handles its own clicks.</summary>
     private void MilestoneTasksView_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is MilestoneTaskVm row)
-        {
-            ViewModel.OpenMilestoneTaskCommand.Execute(row);
-        }
+        ViewModel.OpenMilestoneTaskCommand.Execute(e.ClickedItem);
     }
 
     private void Preview_LinkActivated(object? sender, string href)
