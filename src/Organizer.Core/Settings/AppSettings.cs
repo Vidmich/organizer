@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 using Organizer.Core.Storage;
 
 namespace Organizer.Core.Settings;
@@ -95,6 +95,12 @@ public sealed class AppSettings
     /// </summary>
     public IReadOnlyList<string> CollapsedPaths { get; set; } = [];
 
+    /// <summary>
+    /// Tree nodes the user opened although they start collapsed (done milestones,
+    /// <c>Project/List/Id</c>); the counterpart of <see cref="CollapsedPaths"/>.
+    /// </summary>
+    public IReadOnlyList<string> ExpandedPaths { get; set; } = [];
+
     /// <summary>How issue lists are shown; the board is the default.</summary>
     public IssueView IssueView { get; set; } = IssueView.Kanban;
 
@@ -115,6 +121,7 @@ public sealed class AppSettings
         (nameof(Window), (a, b) => a.Window == b.Window),
         (nameof(LastSelectedPath), (a, b) => string.Equals(a.LastSelectedPath, b.LastSelectedPath, StringComparison.Ordinal)),
         (nameof(CollapsedPaths), (a, b) => a.CollapsedPaths.SequenceEqual(b.CollapsedPaths, StringComparer.Ordinal)),
+        (nameof(ExpandedPaths), (a, b) => a.ExpandedPaths.SequenceEqual(b.ExpandedPaths, StringComparer.Ordinal)),
         (nameof(IssueView), (a, b) => a.IssueView == b.IssueView),
         (nameof(KanbanHiddenColumns), (a, b) => a.KanbanHiddenColumns.SequenceEqual(b.KanbanHiddenColumns)),
     ];
@@ -141,6 +148,7 @@ public sealed class AppSettings
         Window = source.Window;
         LastSelectedPath = source.LastSelectedPath;
         CollapsedPaths = source.CollapsedPaths;
+        ExpandedPaths = source.ExpandedPaths;
         IssueView = source.IssueView;
         KanbanHiddenColumns = source.KanbanHiddenColumns;
     }

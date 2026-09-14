@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Organizer.App.ViewModels;
@@ -38,6 +38,8 @@ public abstract partial class TreeNodeViewModel : ObservableObject
     [ObservableProperty]
     public partial string EditText { get; set; } = "";
 
+    private bool _refreshed;
+
     protected TreeNodeViewModel(MainViewModel owner, TreeNodeViewModel? parent)
     {
         Owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -52,6 +54,17 @@ public abstract partial class TreeNodeViewModel : ObservableObject
     public ObservableCollection<TreeNodeViewModel> Children { get; } = [];
 
     public abstract TreeNodeKind Kind { get; }
+
+    /// <summary>
+    /// How the node starts when nothing was recorded for it: open, except a done milestone (see
+    /// <see cref="TreeExpansion"/>). Taken from the model on every <see cref="Refresh"/>, not live:
+    /// the model is shared and changed in place (a milestone's Done follows its tasks before the
+    /// change event arrives), so the value stays what the tree last showed until the node is told.
+    /// </summary>
+    public bool DefaultExpanded { get; private set; } = true;
+
+    /// <summary>The model's current default (see <see cref="DefaultExpanded"/>).</summary>
+    protected virtual bool ComputeDefaultExpanded() => true;
 
     /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c> or <c>Project/List/Recipes/Sweet</c> (a folder).</summary>
     public abstract string Path { get; }
@@ -79,6 +92,15 @@ public abstract partial class TreeNodeViewModel : ObservableObject
         OnPropertyChanged(nameof(Path));
         OnPropertyChanged(nameof(FolderPath));
         OnPropertyChanged(nameof(Tooltip));
+
+        bool current = ComputeDefaultExpanded();
+        bool flipped = _refreshed && current != DefaultExpanded;
+        _refreshed = true;
+        DefaultExpanded = current;
+        if (flipped)
+        {
+            Owner.OnNodeDefaultExpansionChanged(this);
+        }
     }
 
     public IEnumerable<TreeNodeViewModel> Ancestors()

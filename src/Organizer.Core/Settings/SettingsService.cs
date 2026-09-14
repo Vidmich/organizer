@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organizer.Core.Model;
@@ -235,12 +235,19 @@ public sealed class SettingsService : ISettingsService, IDisposable
         settings.LastSelectedPath = string.IsNullOrWhiteSpace(doc.LastSelectedPath) ? null : doc.LastSelectedPath;
         if (doc.CollapsedPaths is not null)
         {
-            settings.CollapsedPaths = doc.CollapsedPaths
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Select(p => p!)
-                .Distinct(StringComparer.Ordinal)
-                .ToArray();
+            settings.CollapsedPaths = Paths(doc.CollapsedPaths);
         }
+
+        if (doc.ExpandedPaths is not null)
+        {
+            settings.ExpandedPaths = Paths(doc.ExpandedPaths);
+        }
+
+        static string[] Paths(IEnumerable<string?> paths) => paths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 
         if (doc.IssueView is not null)
         {

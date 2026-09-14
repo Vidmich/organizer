@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
 
@@ -46,6 +46,7 @@ public sealed class SettingsServiceTests : IDisposable
         s.Window.Should().BeNull();
         s.LastSelectedPath.Should().BeNull();
         s.CollapsedPaths.Should().BeEmpty();
+        s.ExpandedPaths.Should().BeEmpty();
     }
 
     [Fact]
@@ -90,6 +91,7 @@ public sealed class SettingsServiceTests : IDisposable
             writer.Current.Window = window;
             writer.Current.LastSelectedPath = "Work/Issues/12";
             writer.Current.CollapsedPaths = ["Work", "Work/Issues"];
+            writer.Current.ExpandedPaths = ["Work/Tasks/3"];
             await writer.SaveAsync();
         }
 
@@ -108,17 +110,19 @@ public sealed class SettingsServiceTests : IDisposable
         s.Window.Should().Be(window);
         s.LastSelectedPath.Should().Be("Work/Issues/12");
         s.CollapsedPaths.Should().Equal("Work", "Work/Issues");
+        s.ExpandedPaths.Should().Equal("Work/Tasks/3");
     }
 
     [Fact]
     public async Task Collapsed_paths_drop_blank_and_duplicate_entries()
     {
-        WriteSettings("{ \"collapsedPaths\": [\"Work\", \"\", null, \"Work\", \" \", \"Work/Issues\"] }");
+        WriteSettings("{ \"collapsedPaths\": [\"Work\", \"\", null, \"Work\", \" \", \"Work/Issues\"], \"expandedPaths\": [\"Work/Tasks/3\", \"\", \"Work/Tasks/3\"] }");
         using var service = NewService();
 
         await service.LoadAsync();
 
         service.Current.CollapsedPaths.Should().Equal("Work", "Work/Issues");
+        service.Current.ExpandedPaths.Should().Equal("Work/Tasks/3");
         _log.Warnings.Should().BeEmpty();
     }
 

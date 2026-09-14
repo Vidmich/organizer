@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.Input;
 using Organizer.App.Services;
 using Organizer.Core.Model;
@@ -98,13 +98,13 @@ public sealed partial class ProjectNodeVm : TreeNodeViewModel
     /// <summary>Rebuilds the list nodes from the model, keeping the collapsed state of lists that still exist; new lists start open.</summary>
     public void Rebuild()
     {
-        var collapsed = Children.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+        TreeExpansion state = TreeExpansion.Of(Children);
         Children.Clear();
         foreach (ItemList list in Model.Lists.OrderBy(l => l.Order).ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var node = new ListNodeVm(Owner, this, list);
             node.Rebuild();
-            node.IsExpanded = !collapsed.Contains(node.Path);
+            node.IsExpanded = state.For(node);
             Children.Add(node);
         }
     }
@@ -175,11 +175,12 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// Rebuilds the nodes from the model: the folders of a notes list (any depth, before the items),
     /// notes inside their folder, tasks under their milestone, everything else at the list level; a
     /// broken parent link counts as top level (see <see cref="ItemTree.ParentOf"/>). Archived items
-    /// get no node. Containers that were collapsed stay collapsed; new ones start open.
+    /// get no node. Containers keep the state the user gave them; new ones (and milestones whose
+    /// done state changed) start with their default (see <see cref="TreeExpansion"/>).
     /// </summary>
     public void Rebuild()
     {
-        var collapsed = Containers.Where(c => !c.IsExpanded).Select(c => c.Path).ToHashSet(StringComparer.Ordinal);
+        TreeExpansion state = TreeExpansion.Of(Containers);
         Children.Clear();
         foreach (NoteFolder folder in Model.Folders)
         {
@@ -194,7 +195,7 @@ public sealed class ListNodeVm : TreeNodeViewModel
                 ? FindFolder(folder) ?? (TreeNodeViewModel)this
                 : ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
             var node = new ItemNodeVm(Owner, this, parent, item);
-            node.IsExpanded = !collapsed.Contains(node.Path);
+            node.IsExpanded = state.For(node);
             TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
             nodes[item.Id] = node;
         }
@@ -204,7 +205,7 @@ public sealed class ListNodeVm : TreeNodeViewModel
         void AddFolder(TreeNodeViewModel parent, NoteFolder folder)
         {
             var node = new FolderNodeVm(Owner, this, parent, folder);
-            node.IsExpanded = !collapsed.Contains(node.Path);
+            node.IsExpanded = state.For(node);
             TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
             foreach (NoteFolder child in folder.Folders)
             {
@@ -391,6 +392,9 @@ public sealed class ItemNodeVm : TreeNodeViewModel
 
     /// <summary>True for a milestone task: the node can hold the tasks assigned to it.</summary>
     public bool IsMilestone => Model is TaskItem { IsMilestone: true };
+
+    /// <summary>A done milestone starts collapsed: its tasks are finished and only take room.</summary>
+    protected override bool ComputeDefaultExpanded() => Model is not TaskItem { IsMilestone: true, Done: true };
 
     /// <summary>True when items can be nested under this node: a milestone.</summary>
     public bool CanHoldItems => Model.CanHoldItems;

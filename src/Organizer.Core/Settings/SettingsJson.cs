@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Organizer.Core.Settings;
@@ -33,6 +33,8 @@ internal sealed class SettingsDocument
     public string? LastSelectedPath { get; set; }
 
     public List<string?>? CollapsedPaths { get; set; }
+
+    public List<string?>? ExpandedPaths { get; set; }
 
     public string? IssueView { get; set; }
 
