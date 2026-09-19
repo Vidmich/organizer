@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
 using Organizer.App.Services;
 using Organizer.Core.Model;
@@ -88,6 +89,8 @@ public sealed partial class ProjectNodeVm : TreeNodeViewModel
 
     public override bool CanDelete => !Model.IsDefault;
 
+    public override ICommand? CreateListCommand => NewListCommand;
+
     public override void Refresh()
     {
         Name = Model.Name;
@@ -157,7 +160,9 @@ public sealed class ListNodeVm : TreeNodeViewModel
     public IEnumerable<TreeNodeViewModel> Containers => Descendants().Where(n => n is FolderNodeVm or ItemNodeVm { CanHoldItems: true });
 
     /// <summary>True for a notes list: it can hold folders.</summary>
-    public bool CanHoldFolders => Model.Type == ListType.Notes;
+    public override bool CanHoldFolders => Model.Type == ListType.Notes;
+
+    public override string NewItemText => $"New {Noun}";
 
     /// <summary>
     /// Re-reads name and glyph and keeps the "+ New item" placeholder in step with the item
@@ -297,6 +302,10 @@ public sealed class FolderNodeVm : TreeNodeViewModel
 
     public override TreeNodeKind Kind => TreeNodeKind.Folder;
 
+    public override bool CanHoldFolders => true;
+
+    public override string NewItemText => "New note";
+
     public override string Path => $"{List.Path}/{Model.RelativePath}";
 
     public override string FolderPath => Model.Path;
@@ -351,6 +360,10 @@ public sealed class NewItemNodeVm : TreeNodeViewModel
 
     public override bool CanDelete => false;
 
+    public override bool CanDrag => false;
+
+    public override string NewItemText => Name;
+
     public override void Refresh()
     {
         Name = $"New {List.Noun}";
@@ -397,10 +410,12 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     protected override bool ComputeDefaultExpanded() => Model is not TaskItem { IsMilestone: true, Done: true };
 
     /// <summary>True when items can be nested under this node: a milestone.</summary>
-    public bool CanHoldItems => Model.CanHoldItems;
+    public override bool CanHoldItems => Model.CanHoldItems;
 
     /// <summary>"New task inside": the context-menu entry that creates a child (shown for milestones only).</summary>
-    public string NewChildText => $"New {List.Noun} inside";
+    public override string NewChildText => $"New {List.Noun} inside";
+
+    public override string ExplorerText => "Show in Explorer";
 
     public override string Path => $"{List.Path}/{Model.Id}";
 
@@ -415,15 +430,17 @@ public sealed class ItemNodeVm : TreeNodeViewModel
     public override string Tooltip => $"#{Model.Id} · {Model.Title}\n{Model.FilePath}";
 
     /// <summary>The item's tags, shown as chips after the name like on the list pages.</summary>
-    public IReadOnlyList<string> Tags { get; private set; } = [];
+    public override IReadOnlyList<string> Tags => _tags;
 
-    public bool HasTags => Tags.Count > 0;
+    private IReadOnlyList<string> _tags = [];
+
+    public override bool HasTags => _tags.Count > 0;
 
     public override void Refresh()
     {
         Name = Model.Title.Length == 0 ? $"#{Model.Id}" : Model.Title;
         Glyph = TreeGlyphs.ForItem(Model);
-        Tags = Model.Tags.ToArray();
+        _tags = Model.Tags.ToArray();
         OnPropertyChanged(nameof(Tags));
         OnPropertyChanged(nameof(HasTags));
         OnPropertyChanged(nameof(FilePath));

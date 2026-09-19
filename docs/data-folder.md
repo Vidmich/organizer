@@ -82,3 +82,9 @@ client, relative links open the file next to the item.
 
 `%LOCALAPPDATA%\Organizer\settings.json` holds the app settings (theme, data folder, MCP server, startup);
 `%LOCALAPPDATA%\Organizer\logs` the log files. Neither is part of the data folder.
+
+The logs folder also holds a `running` marker while the app is up. When a start finds it, the previous run
+ended without an orderly exit (a crash, a kill, a shutdown); the log then gets a warning and, if Windows
+recorded an "Application Error" event for Organizer.exe since that run began, its faulting module and
+exception code. Memory figures are logged at start, every 30 minutes, with every unhandled exception and
+at exit, so a leak shows as a trend.

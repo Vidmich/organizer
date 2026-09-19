@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Organizer.App.Logging;
 using Organizer.Core.Search;
 using Organizer.Core.Storage;
 
@@ -64,8 +65,9 @@ public sealed class WorkspaceService : IWorkspaceService, IDisposable
             Watcher = watcher;
             _search = new SearchService(repository, _loggers.CreateLogger<SearchService>());
             _logger.LogInformation(
-                "Opened data folder {Path} ({Projects} projects, {Items} items) in {Elapsed} ms",
-                store.RootPath, repository.Projects.Count, repository.Projects.Sum(p => p.Lists.Sum(l => l.Items.Count)), Stopwatch.GetElapsedTime(started).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture));
+                "Opened data folder {Path} ({Projects} projects, {Items} items) in {Elapsed} ms; {Memory}",
+                store.RootPath, repository.Projects.Count, repository.Projects.Sum(p => p.Lists.Sum(l => l.Items.Count)), Stopwatch.GetElapsedTime(started).TotalMilliseconds.ToString("F0", CultureInfo.InvariantCulture),
+                CrashReporter.MemoryFigures());
         }
         finally
         {

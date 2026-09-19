@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -38,7 +38,7 @@ public partial class App : Application
 
         UnhandledException += OnUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
-            _logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception (terminating: {Terminating})", e.IsTerminating);
+            _logger.LogCritical(e.ExceptionObject as Exception, "Unhandled exception (terminating: {Terminating}); {Memory}", e.IsTerminating, CrashReporter.MemoryFigures());
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
             _logger.LogError(e.Exception, "Unobserved task exception");
@@ -66,6 +66,7 @@ public partial class App : Application
         LaunchRequest request = SingleInstance.CurrentRequest;
         _logger.LogInformation("Organizer {Version} starting{Minimized}{Link}", MainViewModel.Version,
             request.Minimized ? " (minimized)" : "", request.Link is null ? "" : " with link " + request.Link);
+        Services.GetRequiredService<CrashReporter>().Start();
         try
         {
             // 1. settings  2. window (theme, placement) + tray icon  3. data folder + repository + watcher  4. MCP server
@@ -197,14 +198,17 @@ public partial class App : Application
             _logger.LogError(ex, "Shutdown failed");
         }
 
-        _logger.LogInformation("Exiting");
+        _logger.LogInformation("Exiting; {Memory}", CrashReporter.MemoryFigures());
+        Services.GetRequiredService<CrashReporter>().MarkCleanExit();
         _tray?.Dispose();
         _window.CloseNow();
     }
 
     private async void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
     {
-        _logger.LogError(e.Exception, "Unhandled exception: {Message}", e.Message);
+        // XAML may still fail fast after this (an exception inside a binding callback is stowed), so
+        // everything worth knowing goes to the log now.
+        _logger.LogCritical(e.Exception, "Unhandled exception: {Message}; {Memory}", e.Message, CrashReporter.MemoryFigures());
         e.Handled = true;
         await ShowFatalAsync("Something went wrong", e.Exception);
     }
@@ -245,6 +249,7 @@ public partial class App : Application
 
         // UI plumbing (the App is constructed on the UI thread, so its dispatcher is the UI dispatcher).
         services.AddSingleton<IUiDispatcher>(new DispatcherQueueUiDispatcher(DispatcherQueue.GetForCurrentThread()));
+        services.AddSingleton<CrashReporter>();
         services.AddSingleton<DialogService>();
         services.AddSingleton<IDialogService>(sp => sp.GetRequiredService<DialogService>());
         services.AddSingleton<NavigationService>();

@@ -76,28 +76,3 @@ public sealed partial class MilestoneRowTemplateSelector : DataTemplateSelector
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }
 
-/// <summary>Picks the tree template by node kind.</summary>
-public sealed partial class TreeNodeTemplateSelector : DataTemplateSelector
-{
-    public DataTemplate? ProjectTemplate { get; set; }
-
-    public DataTemplate? ListTemplate { get; set; }
-
-    public DataTemplate? FolderTemplate { get; set; }
-
-    public DataTemplate? ItemTemplate { get; set; }
-
-    public DataTemplate? NewItemTemplate { get; set; }
-
-    protected override DataTemplate? SelectTemplateCore(object item) => item switch
-    {
-        ProjectNodeVm => ProjectTemplate,
-        ListNodeVm => ListTemplate,
-        FolderNodeVm => FolderTemplate,
-        ItemNodeVm => ItemTemplate,
-        NewItemNodeVm => NewItemTemplate,
-        _ => base.SelectTemplateCore(item),
-    };
-
-    protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
-}

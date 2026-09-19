@@ -1283,11 +1283,11 @@ public sealed partial class MainViewModel : ObservableObject
         await StartDraftAsync(list.Model, template);
     });
 
-    /// <summary>Creates an item nested under <paramref name="node"/> (a milestone): the context menu's "New task inside".</summary>
+    /// <summary>Creates an item nested under <paramref name="target"/> (a milestone): the context menu's "New task inside".</summary>
     [RelayCommand]
-    private Task NewChildItem(ItemNodeVm? node) => RunAsync("Create item", async () =>
+    private Task NewChildItem(TreeNodeViewModel? target) => RunAsync("Create item", async () =>
     {
-        if (node is not { CanHoldItems: true })
+        if (target is not ItemNodeVm { CanHoldItems: true } node)
         {
             return;
         }
@@ -1595,19 +1595,22 @@ public sealed partial class MainViewModel : ObservableObject
         }
     });
 
+    // The tree's single template binds these with every node kind as parameter (the entries are hidden
+    // for the other kinds), so they take the base type and check.
+
     [RelayCommand]
-    private void OpenFile(ItemNodeVm? node) => Run("Open file", () =>
+    private void OpenFile(TreeNodeViewModel? target) => Run("Open file", () =>
     {
-        if (node is not null && node.FilePath.Length > 0)
+        if (target is ItemNodeVm node && node.FilePath.Length > 0)
         {
             ShellLauncher.OpenFile(node.FilePath);
         }
     });
 
     [RelayCommand]
-    private void CopyLink(ItemNodeVm? node) => Run("Copy link", () =>
+    private void CopyLink(TreeNodeViewModel? target) => Run("Copy link", () =>
     {
-        if (node is not null)
+        if (target is ItemNodeVm node)
         {
             ShellLauncher.CopyText(node.Link);
             ShowMessage(InfoBarSeverity.Success, "Link copied", node.Link);

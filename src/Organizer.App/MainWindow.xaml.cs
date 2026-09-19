@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Input;
@@ -608,7 +608,8 @@ public sealed partial class MainWindow : Window
 
     // ----- context menu: Move to ▸ --------------------------------------------------------------
 
-    private void ItemMenu_Opening(object? sender, object e)
+    /// <summary>The context menu of a node opens: an item's "Move to ▸" gets one entry per other list.</summary>
+    private void NodeMenu_Opening(object? sender, object e)
     {
         if (sender is not MenuFlyout flyout || flyout.Target?.DataContext is not ItemNodeVm item)
         {

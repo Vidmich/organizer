@@ -1,4 +1,5 @@
 ﻿using System.Collections.ObjectModel;
+using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Organizer.App.ViewModels;
@@ -78,6 +79,10 @@ public abstract partial class TreeNodeViewModel : ObservableObject
 
     public virtual bool CanDelete => true;
 
+    // The tree has a single template for every kind of node (a template per kind with a selector
+    // crashes WinUI when a recycled container meets another kind, microsoft-ui-xaml #9189), so the
+    // template binds these and shows or hides its parts by them.
+
     public bool IsProject => Kind == TreeNodeKind.Project;
 
     public bool IsList => Kind == TreeNodeKind.List;
@@ -85,6 +90,43 @@ public abstract partial class TreeNodeViewModel : ObservableObject
     public bool IsItem => Kind == TreeNodeKind.Item;
 
     public bool IsFolder => Kind == TreeNodeKind.Folder;
+
+    public bool IsNewItem => Kind == TreeNodeKind.NewItem;
+
+    /// <summary>Folders, items and the "+ New item" row draw their icon in the secondary colour; projects and lists in the text colour.</summary>
+    public bool HasSecondaryIcon => Kind is TreeNodeKind.Folder or TreeNodeKind.Item or TreeNodeKind.NewItem;
+
+    /// <summary>The row can be picked up for drag and drop (everything but the "+ New item" row).</summary>
+    public virtual bool CanDrag => true;
+
+    /// <summary>"Open" in the context menu: folders and items have a page.</summary>
+    public bool CanOpen => Kind is TreeNodeKind.Folder or TreeNodeKind.Item;
+
+    /// <summary>"New item" in the context menu (see <see cref="NewItemText"/>): lists, folders and the "+ New item" row.</summary>
+    public bool CanAddItem => Kind is TreeNodeKind.List or TreeNodeKind.Folder or TreeNodeKind.NewItem;
+
+    /// <summary>Text of the "New item" entry: "New issue", "New note", ...</summary>
+    public virtual string NewItemText => "New item";
+
+    /// <summary>True when items can be nested under this node: a milestone.</summary>
+    public virtual bool CanHoldItems => false;
+
+    /// <summary>"New task inside": the context-menu entry that creates a child (milestones only).</summary>
+    public virtual string NewChildText => "";
+
+    /// <summary>True when the node can hold folders: a notes list or a folder.</summary>
+    public virtual bool CanHoldFolders => false;
+
+    /// <summary>"New list ▸" of a project node; null elsewhere.</summary>
+    public virtual ICommand? CreateListCommand => null;
+
+    /// <summary>The tags shown as chips after the name (items only).</summary>
+    public virtual IReadOnlyList<string> Tags => [];
+
+    public virtual bool HasTags => false;
+
+    /// <summary>Text of the Explorer entry: a node's folder opens, an item's file is shown.</summary>
+    public virtual string ExplorerText => "Open folder in Explorer";
 
     /// <summary>Re-reads <see cref="Name"/>, <see cref="Glyph"/> and the derived properties from the model.</summary>
     public virtual void Refresh()
