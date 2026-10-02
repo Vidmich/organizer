@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.Core.Model;
@@ -279,94 +279,47 @@ public sealed partial class MainViewModel
             };
         }
 
-        if (payload.Folder is { } dragged)
-        {
-            return PlanFolderDrop(dragged, target);
-        }
-
-        IReadOnlyList<Item> items = payload.Items;
-        ItemList? source = payload.SourceList;
-        if (source is null)
+        if (ToDropNode(target) is not { } node)
         {
             return null;
         }
 
-        string what = Describe(items);
-        bool nestable = items.All(i => i.CanBeNested); // tasks (not milestones)
-        switch (target)
+        if (payload.Folder is { } dragged)
         {
-            case ListNodeVm l when !ReferenceEquals(l.Model, source):
-                return new DropPlan($"Move {what} to {l.Model}", () => DropItemsAsync(items, l.Model));
-
-            case ListNodeVm when nestable && items.Any(i => ItemTree.ParentOf(source, i) is not null):
-                return new DropPlan($"Move {what} to Unscheduled", () => AssignParentAsync(items, null));
-
-            case ListNodeVm when items.Any(i => i.Folder is not null):
-                return new DropPlan($"Move {what} to the top level", () => AssignFolderAsync(items, null));
-
-            case NewItemNodeVm n when !ReferenceEquals(n.List.Model, source):
-                return new DropPlan($"Move {what} to {n.List.Model}", () => DropItemsAsync(items, n.List.Model));
-
-            case FolderNodeVm f:
-                if (ReferenceEquals(f.List.Model, source))
-                {
-                    return items.All(i => ReferenceEquals(i.Folder, f.Model))
-                        ? DropPlan.Refused($"Already in '{f.Name}'")
-                        : new DropPlan($"Move {what} into '{f.Name}'", () => AssignFolderAsync(items, f.Model));
-                }
-
-                return new DropPlan($"Move {what} to {f.List.Model}, into '{f.Name}'", () => DropItemsAsync(items, f.List.Model, folder: f.Model));
-
-            case ItemNodeVm { CanHoldItems: true } c when nestable && ReferenceEquals(c.List.Model, source):
-                if (items.Any(i => ItemTree.IsOrIsUnder(source, c.Model, i)))
-                {
-                    return DropPlan.Refused($"Cannot move {what} into itself");
-                }
-
-                return items.All(i => ItemTree.ParentOf(source, i)?.Id == c.Model.Id)
-                    ? DropPlan.Refused($"Already in '{c.Name}'")
-                    : new DropPlan($"Move {what} to milestone '{c.Name}'", () => AssignParentAsync(items, c.Model));
-
-            case ItemNodeVm n when !payload.Contains(n.Model):
-                return ReferenceEquals(n.List.Model, source)
-                    ? new DropPlan($"Move {what} before '{n.Name}'", () => DropItemsAsync(items, source, n.Model))
-                    : new DropPlan($"Move {what} to {n.List.Model}, before '{n.Name}'", () => DropItemsAsync(items, n.List.Model, n.Model));
-
-            case ProjectNodeVm:
-                return DropPlan.Refused("Drop on a list");
-
-            default:
-                return null;
+            return ToPlan(TreeDrop.Folder(dragged, node), d => DropFolderAsync(dragged, d.Folder));
         }
+
+        IReadOnlyList<Item> items = payload.Items;
+        if (payload.SourceList is not { } source)
+        {
+            return null;
+        }
+
+        return ToPlan(TreeDrop.Items(items, source, node), d => d.Action switch
+        {
+            TreeDropAction.AssignParent => AssignParentAsync(items, d.Parent),
+            TreeDropAction.AssignFolder => AssignFolderAsync(items, d.Folder),
+            _ => DropItemsAsync(items, d.List!, d.Before, d.Folder),
+        });
     }
 
-    /// <summary>A folder dragged in the tree goes into another folder or to the top level of its own list.</summary>
-    private DropPlan? PlanFolderDrop(NoteFolder folder, TreeNodeViewModel target)
+    /// <summary>A tree node as the drop rules (<see cref="TreeDrop"/>) see it.</summary>
+    private static DropNode? ToDropNode(TreeNodeViewModel node) => node switch
     {
-        switch (target)
-        {
-            case ListNodeVm l when ReferenceEquals(l.Model, folder.List):
-                return folder.Parent is null
-                    ? DropPlan.Refused("Already at the top level")
-                    : new DropPlan($"Move folder '{folder.Name}' to the top level", () => DropFolderAsync(folder, null));
+        ProjectNodeVm project => new ProjectDropNode(project.Model),
+        ListNodeVm list => new ListDropNode(list.Model),
+        NewItemNodeVm newItem => new NewItemDropNode(newItem.List.Model),
+        FolderNodeVm folder => new FolderDropNode(folder.Model),
+        ItemNodeVm item => new ItemDropNode(item.Model),
+        _ => null,
+    };
 
-            case FolderNodeVm f when ReferenceEquals(f.List.Model, folder.List):
-                if (f.Model.IsOrIsUnder(folder))
-                {
-                    return DropPlan.Refused($"Cannot move folder '{folder.Name}' into itself");
-                }
-
-                return ReferenceEquals(folder.Parent, f.Model)
-                    ? DropPlan.Refused($"Already in '{f.Name}'")
-                    : new DropPlan($"Move folder '{folder.Name}' into '{f.Name}'", () => DropFolderAsync(folder, f.Model));
-
-            case ListNodeVm or FolderNodeVm or ItemNodeVm or NewItemNodeVm:
-                return DropPlan.Refused("Folders stay in their list; drop on a folder or on the list");
-
-            default:
-                return null;
-        }
-    }
+    private static DropPlan? ToPlan(TreeDropDecision decision, Func<TreeDropDecision, Task> execute) => decision.Kind switch
+    {
+        DropKind.None => null,
+        DropKind.Refused => DropPlan.Refused(decision.Caption),
+        _ => new DropPlan(decision.Caption, () => execute(decision)),
+    };
 
     /// <summary>Drop of a folder on a folder or its list: moves it there. Records the undo.</summary>
     public Task DropFolderAsync(NoteFolder folder, NoteFolder? target) => RunAsync("Move folder", async () =>
@@ -416,93 +369,18 @@ public sealed partial class MainViewModel
 
     // ----- helpers -------------------------------------------------------------------------------
 
-    /// <summary>The items of a list in their manual order.</summary>
-    public static List<Item> Ordered(ItemList list) =>
-        list.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList();
+    /// <summary>The items of a list in their manual order (see <see cref="ItemOrder.Ordered"/>).</summary>
+    public static List<Item> Ordered(ItemList list) => ItemOrder.Ordered(list);
 
-    /// <summary>
-    /// <paramref name="ordered"/> with <paramref name="moving"/> taken out and re-inserted before
-    /// (or after) <paramref name="anchor"/>; a null anchor appends. When the anchor is itself one of
-    /// the moving items the nearest item outside the selection in that direction is used instead.
-    /// </summary>
-    public static List<Item> Arrange(IReadOnlyList<Item> ordered, IReadOnlyList<Item> moving, Item? anchor, bool after)
-    {
-        var moved = new HashSet<Item>(moving, ReferenceEqualityComparer.Instance);
-        var result = ordered.Where(i => !moved.Contains(i)).ToList();
-        var block = ordered.Where(moved.Contains).ToList();
-        int index = result.Count;
-        if (anchor is not null)
-        {
-            int at = IndexOf(ordered, anchor);
-            if (at >= 0)
-            {
-                // Walk away from the selection until an item that stays put is found.
-                int step = after ? 1 : -1;
-                int probe = at;
-                while (probe >= 0 && probe < ordered.Count && moved.Contains(ordered[probe]))
-                {
-                    probe += step;
-                }
+    /// <summary>The order after moving <paramref name="moving"/> next to <paramref name="anchor"/> (see <see cref="ItemOrder.Arrange"/>).</summary>
+    public static List<Item> Arrange(IReadOnlyList<Item> ordered, IReadOnlyList<Item> moving, Item? anchor, bool after) =>
+        ItemOrder.Arrange(ordered, moving, anchor, after);
 
-                if (probe < 0)
-                {
-                    index = 0;
-                }
-                else if (probe >= ordered.Count)
-                {
-                    index = result.Count;
-                }
-                else
-                {
-                    index = IndexOf(result, ordered[probe]) + (after ? 1 : 0);
-                }
-            }
-        }
-
-        result.InsertRange(index, block);
-        return result;
-    }
-
-    private static int IndexOf(IReadOnlyList<Item> items, Item item)
-    {
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (ReferenceEquals(items[i], item))
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>"'Crash on start'" or "3 issues".</summary>
-    public static string Describe(IReadOnlyList<Item> items)
-    {
-        if (items.Count == 1)
-        {
-            Item item = items[0];
-            return item.Title.Length > 0 ? $"'{item.Title}'" : $"#{item.Id}";
-        }
-
-        return Plural(items.Count, NounOf(items[0]));
-    }
-
-    private static string NounOf(Item item) => item switch
-    {
-        Issue => "issue",
-        TaskItem { IsMilestone: true } => "milestone",
-        TaskItem => "task",
-        _ => "note",
-    };
+    /// <summary>"'Crash on start'" or "3 issues" (see <see cref="ItemTexts.Describe"/>).</summary>
+    public static string Describe(IReadOnlyList<Item> items) => ItemTexts.Describe(items);
 
     /// <summary>Singular noun for the items of a list type ("issue", "task", "note").</summary>
-    internal static string NounOf(ListType type) => type switch
-    {
-        ListType.Issues => "issue",
-        ListType.Tasks => "task",
-        _ => "note",
-    };
+    internal static string NounOf(ListType type) => ItemTexts.NounOf(type);
 
     private static string ConvertTitle(IReadOnlyList<Item> items, ListType target)
     {

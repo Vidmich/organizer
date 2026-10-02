@@ -14,7 +14,10 @@ public sealed partial class ListPageViewModel
 {
     // ----- drag & drop --------------------------------------------------------------------------
 
-    /// <summary>What dropping <paramref name="payload"/> at <paramref name="drop"/> would do; null for silently refused positions.</summary>
+    /// <summary>
+    /// What dropping <paramref name="payload"/> at <paramref name="drop"/> would do (the rules are
+    /// <see cref="ListDrop"/>'s); null for silently refused positions.
+    /// </summary>
     public DropPlan? PlanDrop(DragPayload payload, RowDrop drop)
     {
         ArgumentNullException.ThrowIfNull(payload);
@@ -26,172 +29,31 @@ public sealed partial class ListPageViewModel
 
         bool foreign = !ReferenceEquals(payload.SourceList, List);
         IReadOnlyList<Item> items = payload.Items;
-        var nestable = items.Where(i => i.CanBeNested).ToList(); // tasks (not milestones)
-        string what = MainViewModel.Describe(items);
-
-        if (drop.Into is not null)
+        var page = new ListDropPage(List, IsManualSort, Folder);
+        ListDropDecision decision = drop.Into is not null
+            ? ToDropRow(drop.Into) is { } target ? ListDrop.Onto(page, items, foreign, target) : ListDropDecision.None
+            : ListDrop.Between(page, items, foreign, i => ToDropRow(Rows[i]), Rows.Count, drop.Index);
+        return decision.Kind switch
         {
-            if (Type == ListType.Issues)
-            {
-                return null;
-            }
-
-            switch (drop.Into)
-            {
-                case FolderRowVm folderRow:
-                    if (!foreign && items.All(i => ReferenceEquals(i.Folder, folderRow.Model)))
-                    {
-                        return null;
-                    }
-
-                    return new DropPlan(
-                        $"Move {what} into '{folderRow.Name}'",
-                        () => DropAsync(items, foreign, null, anchor: null, after: false, reorder: false, parentChange: false, folder: folderRow.Model, folderChange: true));
-
-                case ItemRowVm { Model.CanHoldItems: true } container when !payload.Contains(container.Model):
-                    if (!foreign && nestable.Count == 0)
-                    {
-                        return DropPlan.Refused("Milestones cannot be nested");
-                    }
-
-                    if (!foreign && items.Any(i => ItemTree.IsOrIsUnder(List, container.Model, i)))
-                    {
-                        return DropPlan.Refused($"Cannot move {what} into itself");
-                    }
-
-                    if (!foreign && nestable.All(t => ParentOf(t) == container.Id))
-                    {
-                        return null;
-                    }
-
-                    return new DropPlan(
-                        $"Move {what} to milestone '{TitleOf(container.Id)}'",
-                        () => DropAsync(items, foreign, container.Id, anchor: null, after: false, reorder: false, parentChange: true));
-
-                case TaskGroupHeaderVm:
-                    if (!foreign && (nestable.Count == 0 || nestable.All(t => ParentOf(t) is null)))
-                    {
-                        return null;
-                    }
-
-                    return new DropPlan(
-                        $"Move {what} to Unscheduled",
-                        () => DropAsync(items, foreign, null, anchor: null, after: false, reorder: false, parentChange: true));
-
-                default:
-                    return null;
-            }
-        }
-
-        object? above = drop.Index > 0 && drop.Index - 1 < Rows.Count ? Rows[drop.Index - 1] : null;
-        object? below = drop.Index >= 0 && drop.Index < Rows.Count ? Rows[drop.Index] : null;
-        if (below is SubTaskRowVm belowSub)
-        {
-            // Between a task and its sub-tasks, or among them: after the task (its sub-tasks follow it anyway).
-            above = belowSub.Task;
-            below = Rows.SkipWhile(r => !ReferenceEquals(r, belowSub)).FirstOrDefault(r => r is not SubTaskRowVm);
-        }
-        else if (above is SubTaskRowVm aboveSub)
-        {
-            above = aboveSub.Task;
-        }
-
-        bool aboveDragged = above is ItemRowVm a && payload.Contains(a.Model);
-        bool belowDragged = below is ItemRowVm b && payload.Contains(b.Model);
-        if (!foreign && (aboveDragged && belowDragged || aboveDragged && below is null || belowDragged && above is null))
-        {
-            return null; // dropping the selection onto its own edge changes nothing
-        }
-
-        Item? anchor;
-        bool after;
-        if (below is ItemRowVm belowRow)
-        {
-            anchor = belowRow.Model;
-            after = false;
-        }
-        else if (above is ItemRowVm aboveRow)
-        {
-            anchor = aboveRow.Model;
-            after = true;
-        }
-        else
-        {
-            anchor = null;
-            after = false;
-        }
-
-        bool grouped = Type == ListType.Tasks;
-        int? parent = grouped ? GroupOf(above, below) : null;
-        if (!foreign && parent is { } target && items.Any(i => _rows.Keys.FirstOrDefault(k => k.Id == target) is { } t && ItemTree.IsOrIsUnder(List, t, i)))
-        {
-            return DropPlan.Refused($"Cannot move {what} into itself");
-        }
-
-        bool parentChange = grouped && (foreign ? parent is not null : nestable.Any(t => ParentOf(t) != parent));
-        // Notes dropped between the rows land in the shown folder (from the filter's flat hit list, too).
-        bool folderChange = IsNotes && (foreign ? Folder is not null : items.Any(i => !ReferenceEquals(i.Folder, Folder)));
-        bool reorder = IsManualSort;
-        if (!foreign && !reorder && !parentChange && !folderChange)
-        {
-            return DropPlan.Refused("Sort by 'Manual order' to reorder");
-        }
-
-        string caption;
-        if (foreign)
-        {
-            caption = $"Move {what} here";
-        }
-        else if (parentChange)
-        {
-            caption = parent is { } id ? $"Move {what} to milestone '{TitleOf(id)}'" : $"Move {what} to Unscheduled";
-        }
-        else if (folderChange)
-        {
-            caption = Folder is null ? $"Move {what} to the top level" : $"Move {what} into '{Folder.Name}'";
-        }
-        else
-        {
-            caption = below is ItemRowVm bl ? $"Move {what} before '{bl.Title}'"
-                : above is ItemRowVm ab ? $"Move {what} after '{ab.Title}'"
-                : $"Move {what} to the end";
-        }
-
-        return new DropPlan(caption, () => DropAsync(items, foreign, parent, anchor, after, reorder, parentChange, Folder, folderChange));
-    }
-
-    /// <summary>
-    /// The milestone (null = unscheduled) a task inserted between <paramref name="above"/>
-    /// and <paramref name="below"/> belongs to: the group of the row below, else of the row above
-    /// (a milestone's tasks follow it directly, so right after a milestone means inside it).
-    /// </summary>
-    private int? GroupOf(object? above, object? below)
-    {
-        if (below is ItemRowVm { Model.CanBeNested: true } next)
-        {
-            return ParentOf(next.Model);
-        }
-
-        return above switch
-        {
-            TaskRowVm { IsMilestone: true } milestone => milestone.Id,
-            ItemRowVm previous => ParentOf(previous.Model),
-            _ => null,
+            DropKind.None => null,
+            DropKind.Refused => DropPlan.Refused(decision.Caption),
+            _ => new DropPlan(decision.Caption, () => DropAsync(
+                items, foreign, decision.Parent, decision.Anchor, decision.After, decision.Reorder, decision.ParentChange, decision.Folder, decision.FolderChange)),
         };
     }
 
+    /// <summary>A row of the page as the drop rules see it.</summary>
+    private static DropRow? ToDropRow(object? row) => row switch
+    {
+        ItemRowVm item => new ItemDropRow(item.Model),
+        SubTaskRowVm { Task: TaskRowVm task } => new SubTaskDropRow(task.Model),
+        TaskGroupHeaderVm => new GroupHeaderDropRow(),
+        FolderRowVm folder => new FolderDropRow(folder.Model),
+        _ => null,
+    };
+
     /// <summary>The id of the task's milestone as the list shows it; a broken parent link counts as unscheduled.</summary>
     private int? ParentOf(Item item) => ReferenceEquals(item.List, List) ? ItemTree.ParentOf(List, item)?.Id : null;
-
-    /// <summary>A parent id that points to no milestone in this list counts as unscheduled.</summary>
-    private int? NormalizeParent(int? parentId) =>
-        parentId is { } id && _rows.Values.OfType<TaskRowVm>().Any(r => r.Model.IsMilestone && r.Id == id) ? id : null;
-
-    private string TitleOf(int id) => _rows.Values.FirstOrDefault(r => r.Id == id) switch
-    {
-        TaskRowVm task => task.MilestoneMenuText,
-        _ => $"#{id}",
-    };
 
     /// <summary>
     /// Applies a drop: items from another list are moved here first (with the owner's

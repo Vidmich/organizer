@@ -150,7 +150,7 @@ the package is unsigned.
 ```
 src/Organizer.Core   models, markdown storage, watcher, settings, search
 src/Organizer.Mcp    MCP server host and tools
-src/Organizer.Presentation  WinUI-free rules of the app's views (task list layout, tree expansion, date texts)
+src/Organizer.Presentation  WinUI-free rules of the app's views (task list layout, drag & drop, tree expansion, date texts)
 src/Organizer.App    WinUI 3 application (Package.appxmanifest for the MSIX)
 tests/               xUnit test projects
 scripts/             Build-Package, Test-Coverage, Sign-Package, New-DevCert, New-Logos
