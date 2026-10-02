@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 using Organizer.Core.Storage;
 
 namespace Organizer.Core.Tests;
@@ -123,7 +123,7 @@ public sealed class RepositorySyncTests : IAsyncLifetime
 
         await Sync("Work/Issues/0001-one.md");
 
-        _events.Should().BeEmpty();
+        _events.Should().ContainSingle().Which.Should().Match<RepositoryChangedEventArgs>(e => e.Kind == ChangeKind.UnreadableFilesChanged && e.Item == _one && e.IsExternal);
         _issues.Items.Should().Contain(_one);
         _log.Warnings.Should().ContainSingle().Which.Should().Contain("0001-one.md");
     }

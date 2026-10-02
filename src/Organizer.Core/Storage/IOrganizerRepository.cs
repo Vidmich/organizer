@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
 
@@ -37,6 +37,13 @@ public enum ChangeKind
     /// project was reloaded. Unchanged items keep their instances.
     /// </summary>
     StructureChanged,
+    /// <summary>
+    /// <see cref="IOrganizerStore.UnreadableFiles"/> changed without any other change to report: an
+    /// item file changed on disk and could not be read (its item, if any, keeps its last good state
+    /// and is <see cref="RepositoryChangedEventArgs.Item"/>), or a broken file was fixed back to what
+    /// its item already holds.
+    /// </summary>
+    UnreadableFilesChanged,
 }
 
 public sealed class RepositoryChangedEventArgs : EventArgs

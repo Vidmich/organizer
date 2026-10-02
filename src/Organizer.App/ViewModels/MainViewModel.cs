@@ -51,6 +51,19 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     public partial string StatusText { get; set; } = "";
 
+    /// <summary>"2 files could not be read" in the status bar; empty when every item file was read.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnreadable))]
+    public partial string UnreadableText { get; set; } = "";
+
+    public bool HasUnreadable => UnreadableText.Length > 0;
+
+    /// <summary>Paths already announced in a message, so a file is announced once, not on every change.</summary>
+    private readonly HashSet<string> _announcedUnreadable = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The warning about unreadable files currently shown, if any (see <c>UpdateUnreadable</c>).</summary>
+    private InfoMessage? _unreadableMessage;
+
     /// <summary>Status bar text for the MCP server, following <see cref="McpController.Status"/>.</summary>
     [ObservableProperty]
     public partial string McpStatusText { get; set; } = "MCP: off";
@@ -405,7 +418,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ----- messages ----------------------------------------------------------------------------
 
-    public void ShowMessage(InfoBarSeverity severity, string title, string message)
+    public InfoMessage ShowMessage(InfoBarSeverity severity, string title, string message)
     {
         var info = new InfoMessage(severity, title, message);
         while (Messages.Count >= MaxMessages)
@@ -418,6 +431,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _ = AutoCloseAsync(info);
         }
+
+        return info;
     }
 
     public void DismissMessage(InfoMessage message)

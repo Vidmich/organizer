@@ -1,4 +1,4 @@
-namespace Organizer.App.Services;
+﻿namespace Organizer.App.Services;
 
 /// <summary>Answer to <see cref="IDialogService.AskSaveAsync"/>.</summary>
 public enum SaveChoice
@@ -12,7 +12,7 @@ public enum SaveChoice
 public interface IDialogService
 {
     /// <summary>Yes/no question. <paramref name="destructive"/> styles the primary button as dangerous.</summary>
-    Task<bool> ConfirmAsync(string title, string message, string primaryText = "OK", bool destructive = false);
+    Task<bool> ConfirmAsync(string title, string message, string primaryText = "OK", bool destructive = false, string closeText = "Cancel");
 
     /// <summary>
     /// Asks for a single line of text. <paramref name="validate"/> returns an error message (shown

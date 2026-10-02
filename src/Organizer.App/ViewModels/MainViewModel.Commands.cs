@@ -400,6 +400,26 @@ public sealed partial class MainViewModel
     // The tree's single template binds these with every node kind as parameter (the entries are hidden
     // for the other kinds), so they take the base type and check.
 
+    /// <summary>The status-bar link: which item files could not be read and why; offers to open the first one in an editor.</summary>
+    [RelayCommand]
+    private Task ShowUnreadable() => RunAsync("Show unreadable files", async () =>
+    {
+        if (_repository is null || _repository.Store.UnreadableFiles is not { Count: > 0 } files)
+        {
+            UpdateStatus();
+            return;
+        }
+
+        string root = _repository.Store.RootPath;
+        string details = string.Join("\n\n", files.Select(f => $"{Path.GetRelativePath(root, f.Path)}\n{f.Reason}"));
+        string message = $"These item files could not be read. A new file is left out until it is fixed; an item whose file broke while it was open keeps its last good version:\n\n{details}\n\n"
+            + "Fix the front matter (between the --- lines) at the line named; the list picks the file up as soon as it is saved.";
+        if (await _dialogs.ConfirmAsync(Plural(files.Count, "file") + " could not be read", message, primaryText: "Open in editor", closeText: "Close"))
+        {
+            ShellLauncher.OpenTextFile(files[0].Path);
+        }
+    });
+
     [RelayCommand]
     private void OpenFile(TreeNodeViewModel? target) => Run("Open file", () =>
     {

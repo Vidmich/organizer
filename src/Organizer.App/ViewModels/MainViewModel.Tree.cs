@@ -817,6 +817,42 @@ public sealed partial class MainViewModel
         }
 
         StatusText = _repository is null ? "No data folder open" : $"{Plural(projects, "project")} · {Plural(lists, "list")} · {Plural(items, "item")}";
+        UpdateUnreadable();
+    }
+
+    /// <summary>
+    /// Item files the store had to leave out (see <see cref="IOrganizerStore.UnreadableFiles"/>):
+    /// counted in the status bar, and announced with a warning when new ones turn up (on opening the
+    /// data folder or after changes on disk). The status-bar link shows the details.
+    /// </summary>
+    private void UpdateUnreadable()
+    {
+        IReadOnlyList<UnreadableFile> files = _repository?.Store.UnreadableFiles ?? [];
+        UnreadableText = files.Count == 0 ? "" : $"{Plural(files.Count, "file")} could not be read";
+        int before = _announcedUnreadable.Count;
+        _announcedUnreadable.IntersectWith(files.Select(f => f.Path)); // a file fixed and broken again is announced again
+        bool shrank = _announcedUnreadable.Count < before;
+        bool fresh = files.Count(f => _announcedUnreadable.Add(f.Path)) > 0;
+        bool showing = _unreadableMessage is { } shown && Messages.Contains(shown);
+        if (files.Count == 0 || fresh || (shrank && showing))
+        {
+            // One warning at a time: replaced when more files break (or fewer, while it is still
+            // open: a closed warning is not brought back for good news), closed when all are fixed.
+            if (_unreadableMessage is { } previous)
+            {
+                DismissMessage(previous);
+                _unreadableMessage = null;
+            }
+
+            if (files.Count > 0)
+            {
+                string names = string.Join(", ", files.Take(3).Select(f => Path.GetFileName(f.Path))) + (files.Count > 3 ? ", ..." : "");
+                _unreadableMessage = ShowMessage(
+                    InfoBarSeverity.Warning,
+                    files.Count == 1 ? "An item file could not be read" : $"{files.Count} item files could not be read",
+                    $"{names}. Click \"{UnreadableText}\" in the status bar for details.");
+            }
+        }
     }
 
     private static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";

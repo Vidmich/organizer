@@ -492,10 +492,27 @@
             Height="28"
             Padding="16,0"
             Background="{ThemeResource LayerOnMicaBaseAltFillColorSecondaryBrush}">
-            <TextBlock
-                VerticalAlignment="Center"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" />
+                <!--  Item files left out because they could not be read (see MainViewModel.UpdateUnreadable)  -->
+                <HyperlinkButton
+                    Padding="4,0"
+                    VerticalAlignment="Center"
+                    Command="{x:Bind ViewModel.ShowUnreadableCommand}"
+                    ToolTipService.ToolTip="Show which files and why"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasUnreadable), Mode=OneWay}">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon
+                            FontSize="12"
+                            Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                            Glyph="&#xE7BA;" />
+                        <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.UnreadableText, Mode=OneWay}" />
+                    </StackPanel>
+                </HyperlinkButton>
+            </StackPanel>
             <TextBlock
                 HorizontalAlignment="Right"
                 VerticalAlignment="Center"

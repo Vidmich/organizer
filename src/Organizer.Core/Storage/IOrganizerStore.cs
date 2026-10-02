@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
 
@@ -9,6 +9,9 @@ namespace Organizer.Core.Storage;
 /// <see cref="Item.FilePath"/> and <see cref="Item.List"/>. It does not own the root collection
 /// and raises no events; that is <see cref="IOrganizerRepository"/>'s job.
 /// </summary>
+/// <summary>An item file the store left out because it could not be read, and why.</summary>
+public sealed record UnreadableFile(string Path, string Reason);
+
 public interface IOrganizerStore
 {
     /// <summary>Absolute path of the data folder.</summary>
@@ -16,6 +19,13 @@ public interface IOrganizerStore
 
     /// <summary>Paths written by this store, for the file watcher to ignore.</summary>
     SelfWriteTracker SelfWrites { get; }
+
+    /// <summary>
+    /// Item files that could not be read when they were last loaded and are left out of their list
+    /// (broken front matter, no access), by path. A file drops out when it is read successfully or
+    /// is gone.
+    /// </summary>
+    IReadOnlyList<UnreadableFile> UnreadableFiles => [];
 
     /// <summary>
     /// Reads the whole tree. Creates the root folder and the default project when missing.

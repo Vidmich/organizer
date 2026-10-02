@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organizer.Core.Model;
 
@@ -483,9 +483,13 @@ public sealed class OrganizerRepository : IOrganizerRepository
                 return;
             }
 
+            bool wasUnreadable = repo.Store.UnreadableFiles.Any(f => f.Path.Equals(info.Path, PathGuard.PathComparison));
             var result = await repo.Store.ReloadItemAsync(list, info.Path, ct).ConfigureAwait(false);
             switch (result.Kind)
             {
+                case ItemReloadKind.Unchanged when wasUnreadable:
+                    Add(ChangeKind.UnreadableFilesChanged, project, list, result.Item); // readable again, nothing else changed
+                    break;
                 case ItemReloadKind.Added:
                     Add(ChangeKind.ItemAdded, project, list, result.Item);
                     break;
@@ -501,6 +505,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
                     break;
                 case ItemReloadKind.Unreadable:
                     repo._logger.LogWarning("Ignoring unreadable item file {File}", info.Path);
+                    Add(ChangeKind.UnreadableFilesChanged, project, list, result.Item);
                     break;
             }
         }

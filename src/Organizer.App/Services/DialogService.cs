@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml;
+﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
@@ -13,14 +13,14 @@ public sealed class DialogService : IDialogService
     /// <summary>Root the dialogs are shown in; null until the window content exists.</summary>
     public XamlRoot? XamlRoot { get; set; }
 
-    public async Task<bool> ConfirmAsync(string title, string message, string primaryText = "OK", bool destructive = false)
+    public async Task<bool> ConfirmAsync(string title, string message, string primaryText = "OK", bool destructive = false, string closeText = "Cancel")
     {
         var dialog = new ContentDialog
         {
             Title = title,
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
             PrimaryButtonText = primaryText,
-            CloseButtonText = "Cancel",
+            CloseButtonText = closeText,
             DefaultButton = destructive ? ContentDialogButton.Close : ContentDialogButton.Primary,
         };
 

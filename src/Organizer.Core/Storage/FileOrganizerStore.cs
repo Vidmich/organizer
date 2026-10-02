@@ -27,6 +27,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _listLocks = new(PathGuard.PathComparer);
+    private readonly ConcurrentDictionary<string, string> _unreadable = new(PathGuard.PathComparer);
 
     public FileOrganizerStore(
         string rootPath,
@@ -50,10 +51,27 @@ public sealed class FileOrganizerStore : IOrganizerStore
 
     public SelfWriteTracker SelfWrites { get; }
 
+    public IReadOnlyList<UnreadableFile> UnreadableFiles
+    {
+        get
+        {
+            foreach (string gone in _unreadable.Keys.Where(p => !File.Exists(p)).ToList())
+            {
+                _unreadable.TryRemove(gone, out _); // deleted, or its folder renamed or removed
+            }
+
+            return _unreadable
+                .Select(kv => new UnreadableFile(kv.Key, kv.Value))
+                .OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+    }
+
     // ---------------------------------------------------------------- loading
 
     public async Task<IReadOnlyList<Project>> LoadAllAsync(CancellationToken ct = default)
     {
+        _unreadable.Clear();
         Directory.CreateDirectory(RootPath);
         await EnsureDefaultProjectAsync(ct).ConfigureAwait(false);
 
@@ -226,10 +244,12 @@ public sealed class FileOrganizerStore : IOrganizerStore
             catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
             {
                 _logger.LogError(ex, "Skipping unreadable item file {File}", filePath);
+                _unreadable[filePath] = ex.Message;
                 return null;
             }
         }
 
+        _unreadable.TryRemove(filePath, out _);
         item.FilePath = filePath;
         item.List = list;
         item.Folder = folder;

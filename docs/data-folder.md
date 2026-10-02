@@ -75,7 +75,9 @@ Unknown front-matter keys are kept when Organizer saves the file. Line endings a
 When editing by hand, quote a value that contains `: ` or ` #` (`title: "Release: the last steps"`);
 Organizer writes such values quoted. A top-level value left unquoted that breaks the YAML is still read
 as the text written there (with a warning in the log) and is quoted the next time the item is saved.
-Other front-matter errors make the file unreadable: it is skipped and the log names it.
+Other front-matter errors make the file unreadable: a new file is left out, an item whose file breaks while
+the app runs keeps its last good version. The status bar then shows "N files could not be read"; the link lists
+the files with the error and opens the first one in an editor. Fixed files are picked up as soon as they are saved.
 
 ## Links
 
