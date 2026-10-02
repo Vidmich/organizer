@@ -26,6 +26,12 @@ public sealed class MarkdownDocument
     /// <summary>True if the source text contained a front-matter block, even an empty one.</summary>
     public bool HasFrontMatter { get; set; }
 
+    /// <summary>
+    /// Lines of the source file (1-based) whose unquoted value broke the YAML and was read as a
+    /// quoted string instead (see <see cref="FrontMatterSerializer.Parse"/>); empty for a valid file.
+    /// </summary>
+    public List<int> QuotedLines { get; } = [];
+
     public string? GetString(string key) =>
         FrontMatter.TryGetValue(key, out object? v) ? v?.ToString() : null;
 }

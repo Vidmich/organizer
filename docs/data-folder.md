@@ -72,6 +72,11 @@ Markdown body. GitHub-style extras (tables, task lists, strikethrough, footnotes
 
 Unknown front-matter keys are kept when Organizer saves the file. Line endings are preserved.
 
+When editing by hand, quote a value that contains `: ` or ` #` (`title: "Release: the last steps"`);
+Organizer writes such values quoted. A top-level value left unquoted that breaks the YAML is still read
+as the text written there (with a warning in the log) and is quoted the next time the item is saved.
+Other front-matter errors make the file unreadable: it is skipped and the log names it.
+
 ## Links
 
 `organizer://Project/List/12` addresses an item (copy it from the editor's ⋯ menu); such links in an item body

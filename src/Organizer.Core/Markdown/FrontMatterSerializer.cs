@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using YamlDotNet.Core;
@@ -53,19 +53,7 @@ public static partial class FrontMatterSerializer
             return doc;
         }
 
-        YamlNode? root;
-        try
-        {
-            var stream = new YamlStream();
-            stream.Load(new StringReader(yaml));
-            root = stream.Documents.Count > 0 ? stream.Documents[0].RootNode : null;
-        }
-        catch (YamlException ex)
-        {
-            int line = yamlStartLine + (int)ex.Start.Line - 1;
-            throw new FrontMatterFormatException($"Invalid front matter at line {line}: {ex.Message}", line, ex);
-        }
-
+        YamlNode? root = Load(yaml, yamlStartLine, doc);
         if (root is null)
         {
             return doc;
@@ -84,6 +72,66 @@ public static partial class FrontMatterSerializer
 
         return doc;
     }
+
+    /// <summary>
+    /// Loads the front-matter YAML. A hand-edited file often has a top-level value that is not
+    /// valid as a plain scalar, most often a title containing <c>": "</c> (<c>title: Fix: crash</c>,
+    /// which YAML reads as a nested mapping). When the YAML fails on such a <c>key: value</c> line,
+    /// the value is taken as written - quoted as a string - and the YAML is loaded again, line by
+    /// line, so the file is read instead of skipped; <see cref="Write"/> quotes it on the next save.
+    /// The lines are listed in <see cref="MarkdownDocument.QuotedLines"/>. Anything else (or a
+    /// value already quoted, a list, a block) still fails with the first error.
+    /// </summary>
+    private static YamlNode? Load(string yaml, int yamlStartLine, MarkdownDocument doc)
+    {
+        string[] lines = yaml.Split('\n');
+        YamlException? first = null;
+        while (true)
+        {
+            try
+            {
+                var stream = new YamlStream();
+                stream.Load(new StringReader(first is null ? yaml : string.Join('\n', lines)));
+                return stream.Documents.Count > 0 ? stream.Documents[0].RootNode : null;
+            }
+            catch (YamlException ex)
+            {
+                first ??= ex;
+                int index = (int)ex.Start.Line - 1;
+                if (!TryQuoteValue(lines, index))
+                {
+                    doc.QuotedLines.Clear();
+                    int line = yamlStartLine + (int)first.Start.Line - 1;
+                    throw new FrontMatterFormatException($"Invalid front matter at line {line}: {first.Message}", line, first);
+                }
+
+                doc.QuotedLines.Add(yamlStartLine + index);
+            }
+        }
+    }
+
+    /// <summary>Rewrites <c>key: value</c> at <paramref name="index"/> as <c>key: "value"</c>; false when the line is not a top-level key with a plain value.</summary>
+    private static bool TryQuoteValue(string[] lines, int index)
+    {
+        if (index < 0 || index >= lines.Length)
+        {
+            return false;
+        }
+
+        Match m = PlainEntryRegex().Match(lines[index]);
+        if (!m.Success || "\"'[{|>".Contains(m.Groups["value"].Value[0]))
+        {
+            return false;
+        }
+
+        string value = m.Groups["value"].Value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
+        lines[index] = $"{m.Groups["key"].Value}: \"{value}\"";
+        return true;
+    }
+
+    /// <summary>A top-level <c>key: value</c> line (no indentation, a value on the line).</summary>
+    [GeneratedRegex(@"^(?<key>[A-Za-z_][\w.-]*):[ \t]+(?<value>\S.*?)[ \t]*$")]
+    private static partial Regex PlainEntryRegex();
 
     /// <summary>
     /// Renders the document as file text using <see cref="MarkdownDocument.LineEnding"/>.

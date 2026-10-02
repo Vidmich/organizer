@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organizer.Core.Markdown;
@@ -214,7 +214,13 @@ public sealed class FileOrganizerStore : IOrganizerStore
             try
             {
                 string text = File.ReadAllText(filePath);
-                item = _mapper.ToItem(FrontMatterSerializer.Parse(text), list.Type, filePath);
+                MarkdownDocument doc = FrontMatterSerializer.Parse(text);
+                if (doc.QuotedLines.Count > 0)
+                {
+                    _logger.LogWarning("Read unquoted value(s) on line(s) {Lines} of {File} as text; the next save writes them quoted", string.Join(", ", doc.QuotedLines), filePath);
+                }
+
+                item = _mapper.ToItem(doc, list.Type, filePath);
                 index?.Record(file, item);
             }
             catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
