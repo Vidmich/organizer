@@ -1,6 +1,5 @@
 ﻿using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml.Controls;
-using Organizer.Core.Collections;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 
@@ -210,95 +209,42 @@ public sealed partial class ListPageViewModel
         _folderRows.AddRange(rows);
     }
 
+    /// <summary>Lays the rows out by the rules of <see cref="TaskLayout"/> and hands each row its indent, chevron and progress.</summary>
     private List<object> BuildTaskRows(SearchMatcher filter)
     {
-        var all = _rows.Values.Cast<TaskRowVm>().ToList();
-        var milestones = all.Where(r => r.Model.IsMilestone).ToList();
-        milestones.Sort(SelectedSort.Comparison);
-        var children = milestones.ToDictionary(m => m.Id, _ => new List<TaskRowVm>());
-        var unscheduled = new List<TaskRowVm>();
-        foreach (TaskRowVm task in all.Where(r => !r.Model.IsMilestone))
+        List<TaskLayoutEntry<TaskRowVm, SubTaskRowVm>> layout = TaskLayout.Build<TaskRowVm, SubTaskRowVm>(
+            _rows.Values.Cast<TaskRowVm>(),
+            r => r.Matches(filter),
+            SelectedSort.Comparison,
+            HideCompleted,
+            filtering: !string.IsNullOrWhiteSpace(FilterText));
+
+        var result = new List<object>(layout.Count);
+        foreach (TaskLayoutEntry<TaskRowVm, SubTaskRowVm> entry in layout)
         {
-            if (task.Model.ParentId is { } parent && children.TryGetValue(parent, out List<TaskRowVm>? siblings))
+            switch (entry.Kind)
             {
-                siblings.Add(task);
-            }
-            else
-            {
-                unscheduled.Add(task);
-            }
-        }
-
-        bool Visible(TaskRowVm r) => r.Matches(filter) && !(HideCompleted && r.Model.Done);
-
-        var result = new List<object>(all.Count + 1);
-        bool grouped = milestones.Count > 0;
-
-        // Collapsed rows hide what is under them, except while the quick filter is on: a match must never be hidden.
-        bool filtering = !string.IsNullOrWhiteSpace(FilterText);
-        bool Open(TaskRowVm r) => r.IsExpanded || filtering;
-
-        // A task is followed by the checkbox items of its body (hidden when done and completed ones are hidden,
-        // or when the task is collapsed). Returns how many sub-tasks the task could show.
-        int AddWithSubTasks(TaskRowVm task, bool indented)
-        {
-            task.SetIndent(indented);
-            result.Add(task);
-            int shown = 0;
-            foreach (SubTaskRowVm sub in task.SubTasks)
-            {
-                if (!(HideCompleted && sub.Done))
-                {
-                    shown++;
-                    if (Open(task))
+                case TaskLayoutKind.Task:
+                    TaskRowVm task = entry.Row!;
+                    task.SetIndent(entry.Indented);
+                    task.SetExpander(entry.CanExpand);
+                    if (task.Model.IsMilestone)
                     {
-                        sub.SetIndent(indented);
-                        result.Add(sub);
+                        task.SetProgress(entry.Done, entry.Total);
                     }
-                }
-            }
 
-            return shown;
-        }
+                    result.Add(task);
+                    break;
 
-        void AddTask(TaskRowVm task, bool indented) => task.SetExpander(AddWithSubTasks(task, indented) > 0);
+                case TaskLayoutKind.SubTask:
+                    entry.SubTask!.SetIndent(entry.Indented);
+                    result.Add(entry.SubTask);
+                    break;
 
-        foreach (TaskRowVm milestone in milestones)
-        {
-            List<TaskRowVm> kids = children[milestone.Id];
-            milestone.SetProgress(kids.Count(k => k.Model.Done), kids.Count);
-
-            var visibleKids = kids.Where(Visible).ToList();
-            if (!Visible(milestone) && visibleKids.Count == 0)
-            {
-                continue;
-            }
-
-            visibleKids.Sort(SelectedSort.Comparison);
-            int subTasks = AddWithSubTasks(milestone, false);
-            milestone.SetExpander(subTasks > 0 || visibleKids.Count > 0);
-            if (Open(milestone))
-            {
-                foreach (TaskRowVm kid in visibleKids)
-                {
-                    AddTask(kid, true);
-                }
-            }
-        }
-
-        var visibleUnscheduled = unscheduled.Where(Visible).ToList();
-        if (visibleUnscheduled.Count > 0)
-        {
-            visibleUnscheduled.Sort(SelectedSort.Comparison);
-            if (grouped)
-            {
-                _unscheduled.SetCounts(unscheduled.Count(t => t.Model.Done), unscheduled.Count);
-                result.Add(_unscheduled);
-            }
-
-            foreach (TaskRowVm task in visibleUnscheduled)
-            {
-                AddTask(task, grouped);
+                case TaskLayoutKind.UnscheduledHeader:
+                    _unscheduled.SetCounts(entry.Done, entry.Total);
+                    result.Add(_unscheduled);
+                    break;
             }
         }
 

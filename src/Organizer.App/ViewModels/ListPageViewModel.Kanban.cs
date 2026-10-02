@@ -3,7 +3,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Media;
-using Organizer.Core.Collections;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
 using Organizer.Core.Storage;

@@ -1,8 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using Organizer.Core.Collections;
+using Organizer.Presentation;
 
-namespace Organizer.Core.Tests;
+namespace Organizer.Presentation.Tests;
 
 public class CollectionSyncTests
 {

@@ -2,7 +2,6 @@
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Organizer.App.Services;
-using Organizer.Core.Collections;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
@@ -181,7 +180,7 @@ public sealed partial class IssueRowVm : ItemRowVm
 }
 
 /// <summary>Row of a Tasks list: a task or a milestone (group header with progress).</summary>
-public sealed partial class TaskRowVm : ItemRowVm, ISubTaskOwner
+public sealed partial class TaskRowVm : ItemRowVm, ISubTaskOwner, ITaskLayoutRow<SubTaskRowVm>
 {
     public TaskRowVm(ListPageViewModel owner, TaskItem model)
         : base(owner, model)
@@ -226,6 +225,8 @@ public sealed partial class TaskRowVm : ItemRowVm, ISubTaskOwner
 
     /// <summary>The checkbox items of the body (<see cref="Checklist"/>), shown as rows under this one. Instances are kept across refreshes.</summary>
     public List<SubTaskRowVm> SubTasks { get; } = [];
+
+    IReadOnlyList<SubTaskRowVm> ITaskLayoutRow<SubTaskRowVm>.SubTasks => SubTasks;
 
     /// <summary>False while the rows under this one (a milestone's tasks, the sub-tasks) are hidden. The page remembers the collapsed ids.</summary>
     [ObservableProperty]
@@ -395,7 +396,7 @@ public interface ISubTaskOwner
 /// and in a milestone's tasks pane). Ticking it rewrites that line of the body; the row is not an
 /// item of the list (no selection, drag or delete).
 /// </summary>
-public sealed partial class SubTaskRowVm : ObservableObject
+public sealed partial class SubTaskRowVm : ObservableObject, ISubTaskLayoutRow
 {
     private bool _syncing;
 

@@ -1,4 +1,4 @@
-using Microsoft.UI.Xaml.Media;
+﻿using Microsoft.UI.Xaml.Media;
 using Organizer.Core.Model;
 using Microsoft.UI;
 using Windows.UI;
@@ -79,51 +79,11 @@ public static class ListOptions
 
     public static PriorityOption ForPriority(Priority value) => Priorities.First(o => o.Value.Equals(value));
 
-    /// <summary>Short human form of a timestamp: "just now", "5 min ago", "yesterday", "12 Mar", "12 Mar 2024".</summary>
-    public static string Relative(DateTimeOffset time, DateTimeOffset? now = null)
-    {
-        DateTimeOffset reference = now ?? DateTimeOffset.Now;
-        TimeSpan age = reference - time;
-        if (age < TimeSpan.FromMinutes(1))
-        {
-            return "just now";
-        }
+    /// <summary>Short human form of a timestamp (see <see cref="DateTexts.Relative"/>).</summary>
+    public static string Relative(DateTimeOffset time, DateTimeOffset? now = null) => DateTexts.Relative(time, now ?? DateTimeOffset.Now);
 
-        if (age < TimeSpan.FromHours(1))
-        {
-            return $"{(int)age.TotalMinutes} min ago";
-        }
-
-        DateTime local = time.ToLocalTime().Date;
-        DateTime today = reference.ToLocalTime().Date;
-        int days = (today - local).Days;
-        return days switch
-        {
-            <= 0 => $"{Math.Max(1, (int)age.TotalHours)} h ago",
-            1 => "yesterday",
-            < 7 => $"{days} days ago",
-            _ => local.Year == today.Year ? local.ToString("d MMM") : local.ToString("d MMM yyyy"),
-        };
-    }
-
-    /// <summary>Due date as "Today", "Tomorrow", "Yesterday", "12 Mar" or "12 Mar 2024".</summary>
-    public static string DueText(DateOnly? due, DateOnly? today = null)
-    {
-        if (due is not { } date)
-        {
-            return "";
-        }
-
-        DateOnly now = today ?? DateOnly.FromDateTime(DateTime.Today);
-        int days = date.DayNumber - now.DayNumber;
-        return days switch
-        {
-            0 => "Today",
-            1 => "Tomorrow",
-            -1 => "Yesterday",
-            _ => date.Year == now.Year ? date.ToString("d MMM") : date.ToString("d MMM yyyy"),
-        };
-    }
+    /// <summary>Due date as "Today", "Tomorrow", ... (see <see cref="DateTexts.Due"/>).</summary>
+    public static string DueText(DateOnly? due, DateOnly? today = null) => DateTexts.Due(due, today ?? DateOnly.FromDateTime(DateTime.Today));
 
     /// <summary>Full timestamp for tooltips.</summary>
     public static string Exact(DateTimeOffset time) => time.ToLocalTime().ToString("f");

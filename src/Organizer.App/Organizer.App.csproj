@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -73,6 +73,12 @@
   <ItemGroup>
     <ProjectReference Include="..\Organizer.Core\Organizer.Core.csproj" />
     <ProjectReference Include="..\Organizer.Mcp\Organizer.Mcp.csproj" />
+    <ProjectReference Include="..\Organizer.Presentation\Organizer.Presentation.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The WinUI-free rules the view models follow (task layout, tree expansion, date texts, list sync). -->
+    <Using Include="Organizer.Presentation" />
   </ItemGroup>
 
   <!--

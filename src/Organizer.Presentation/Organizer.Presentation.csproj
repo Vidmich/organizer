@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    How the app presents the data, without WinUI: the rules its view models follow (task list
+    layout, tree expansion, date texts, keeping bound lists in step). Tested by
+    Organizer.Presentation.Tests; the view models only map the results to their row objects.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Organizer.Presentation</RootNamespace>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- The app publishes trimmed: analyze this assembly for trim-unsafe code at build time. -->
+    <IsTrimmable>true</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Organizer.Core\Organizer.Core.csproj" />
+  </ItemGroup>
+
+</Project>

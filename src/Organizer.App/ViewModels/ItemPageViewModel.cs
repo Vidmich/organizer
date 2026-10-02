@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
 using Organizer.App.Views;
-using Organizer.Core.Collections;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;

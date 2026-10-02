@@ -22,7 +22,7 @@ public enum TreeNodeKind
 /// binds to (<see cref="Name"/>, <see cref="Glyph"/>, <see cref="Children"/>) and carry the
 /// inline-rename state. Commands live on <see cref="Owner"/> and take the node as parameter.
 /// </summary>
-public abstract partial class TreeNodeViewModel : ObservableObject
+public abstract partial class TreeNodeViewModel : ObservableObject, IExpandableNode
 {
     [ObservableProperty]
     public partial string Name { get; set; } = "";
@@ -66,6 +66,9 @@ public abstract partial class TreeNodeViewModel : ObservableObject
 
     /// <summary>The model's current default (see <see cref="DefaultExpanded"/>).</summary>
     protected virtual bool ComputeDefaultExpanded() => true;
+
+    /// <summary>Projects and lists always; a folder or milestone only while it holds something (see <see cref="TreeExpansion"/>).</summary>
+    bool IExpandableNode.CanRecordCollapsed => Children.Count > 0 || Kind is TreeNodeKind.Project or TreeNodeKind.List;
 
     /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c> or <c>Project/List/Recipes/Sweet</c> (a folder).</summary>
     public abstract string Path { get; }

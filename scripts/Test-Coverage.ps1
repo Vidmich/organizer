@@ -18,7 +18,7 @@
 param(
   [string] $Configuration = 'Debug',
   [string] $Output = '',
-  [hashtable] $Require = @{ 'Organizer.Core' = 80 },
+  [hashtable] $Require = @{ 'Organizer.Core' = 80; 'Organizer.Presentation' = 80 },
   [switch] $NoBuild
 )
 

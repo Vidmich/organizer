@@ -1,6 +1,6 @@
 using System.Collections.ObjectModel;
 
-namespace Organizer.Core.Collections;
+namespace Organizer.Presentation;
 
 /// <summary>
 /// Brings a list that a view is bound to in line with what it should show, without replacing it:

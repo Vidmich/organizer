@@ -112,7 +112,7 @@ dotnet run --project src/Organizer.App -p:Platform=x64
 
 `dotnet run` runs the app unpackaged. `scripts\Test-Coverage.ps1` runs the tests with coverage
 (coverlet, `tests\coverage.runsettings`), prints line/branch coverage per assembly and fails below
-80 % for `Organizer.Core`; TRX files, cobertura XML and `coverage-summary.md` land in
+80 % for `Organizer.Core` and `Organizer.Presentation`; TRX files, cobertura XML and `coverage-summary.md` land in
 `artifacts\test-results`. Packages are produced by
 
 ```powershell
@@ -150,6 +150,7 @@ the package is unsigned.
 ```
 src/Organizer.Core   models, markdown storage, watcher, settings, search
 src/Organizer.Mcp    MCP server host and tools
+src/Organizer.Presentation  WinUI-free rules of the app's views (task list layout, tree expansion, date texts)
 src/Organizer.App    WinUI 3 application (Package.appxmanifest for the MSIX)
 tests/               xUnit test projects
 scripts/             Build-Package, Test-Coverage, Sign-Package, New-DevCert, New-Logos
