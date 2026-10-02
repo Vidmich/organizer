@@ -239,6 +239,7 @@ public sealed class FileOrganizerStore : IOrganizerStore
                 }
 
                 item = _mapper.ToItem(doc, list.Type, filePath);
+                FillMissingTimes(item, doc, file);
                 index?.Record(file, item);
             }
             catch (Exception ex) when (ex is FrontMatterSerializer.FrontMatterFormatException or IOException or UnauthorizedAccessException)
@@ -1111,6 +1112,28 @@ public sealed class FileOrganizerStore : IOrganizerStore
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// A file written by hand may have no <c>created</c> / <c>updated</c> (or an unreadable one): take
+    /// them from the file system rather than showing (and sorting by) year 1. The file is not
+    /// rewritten; the next save writes the times. Created is the earlier of the file's creation and
+    /// last-write time (a copied file is "created" when copied); updated is the last write, never
+    /// before created.
+    /// </summary>
+    private static void FillMissingTimes(Item item, MarkdownDocument doc, FileInfo file)
+    {
+        DateTime createdLocal = file.CreationTime < file.LastWriteTime ? file.CreationTime : file.LastWriteTime;
+        var written = new DateTimeOffset(file.LastWriteTime);
+        if (item.Created == default)
+        {
+            item.Created = new DateTimeOffset(createdLocal);
+        }
+
+        if (item.Updated == default || !doc.FrontMatter.ContainsKey(FrontMatterKeys.Updated))
+        {
+            item.Updated = written > item.Created ? written : item.Created;
+        }
     }
 
     /// <summary>

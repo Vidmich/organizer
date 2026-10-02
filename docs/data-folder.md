@@ -70,7 +70,9 @@ updated: 2026-09-11T10:20:00+02:00
 Markdown body. GitHub-style extras (tables, task lists, strikethrough, footnotes) are rendered in the preview.
 ```
 
-Unknown front-matter keys are kept when Organizer saves the file. Line endings are preserved.
+Unknown front-matter keys are kept when Organizer saves the file. Line endings are preserved. An item file
+without `created` / `updated` (written by hand) shows the file's own creation and last-write times until it is
+saved, which writes them.
 
 When editing by hand, quote a value that contains `: ` or ` #` (`title: "Release: the last steps"`);
 Organizer writes such values quoted. A top-level value left unquoted that breaks the YAML is still read
