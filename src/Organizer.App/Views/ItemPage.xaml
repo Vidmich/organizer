@@ -138,7 +138,7 @@
         </DataTemplate>
 
         <!--  Sub-task: a checkbox item of the task's body, under the task  -->
-        <DataTemplate x:Key="MilestoneSubTaskRowTemplate" x:DataType="vm:MilestoneSubTaskVm">
+        <DataTemplate x:Key="MilestoneSubTaskRowTemplate" x:DataType="vm:SubTaskRowVm">
             <Grid
                 MinHeight="30"
                 Margin="36,0,0,0"

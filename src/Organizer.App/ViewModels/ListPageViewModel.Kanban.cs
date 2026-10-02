@@ -1,8 +1,9 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Media;
+using Organizer.Core.Collections;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
 using Organizer.Core.Storage;
@@ -188,7 +189,7 @@ public sealed partial class ListPageViewModel
             }
             else
             {
-                Reconcile(column.Cards, cards);
+                CollectionSync.Reconcile(column.Cards, cards);
             }
 
             column.CountText = cards.Count.ToString();
@@ -295,47 +296,6 @@ public sealed partial class ListPageViewModel
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Could not save the board {What}", what);
-            }
-        }
-    }
-
-    /// <summary>Minimal diff of <paramref name="target"/> towards <paramref name="desired"/>, so the ListView keeps its scroll position and selection.</summary>
-    private static void Reconcile<T>(ObservableCollection<T> target, List<T> desired) where T : class
-    {
-        var wanted = new HashSet<T>(desired, ReferenceEqualityComparer.Instance);
-        for (int i = target.Count - 1; i >= 0; i--)
-        {
-            if (!wanted.Contains(target[i]))
-            {
-                target.RemoveAt(i);
-            }
-        }
-
-        for (int i = 0; i < desired.Count; i++)
-        {
-            T want = desired[i];
-            if (i < target.Count && ReferenceEquals(target[i], want))
-            {
-                continue;
-            }
-
-            int current = -1;
-            for (int j = i + 1; j < target.Count; j++)
-            {
-                if (ReferenceEquals(target[j], want))
-                {
-                    current = j;
-                    break;
-                }
-            }
-
-            if (current < 0)
-            {
-                target.Insert(i, want);
-            }
-            else
-            {
-                target.Move(current, i);
             }
         }
     }

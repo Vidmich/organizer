@@ -1,16 +1,20 @@
-namespace Organizer.Core.Storage;
+﻿namespace Organizer.Core.Storage;
 
 /// <summary>
 /// Assigns <c>order</c> values to a manually arranged sequence while changing as few of them as
 /// possible: the entries whose current values already form the longest increasing run keep them,
 /// the others are spread into the gaps between (or after) their kept neighbours. When a gap is too
-/// small, everything from that point on is renumbered in steps of <see cref="Step"/>, which leaves
-/// room for the next moves. New entries are created <see cref="Step"/> apart for the same reason.
+/// small, the entries around it are respread over the nearest span that leaves half a step for
+/// each (renumbering in steps of <see cref="Step"/> to the end only when there is no such span),
+/// which leaves room for the next moves. New entries are created <see cref="Step"/> apart for the same reason.
 /// </summary>
 public static class ManualOrder
 {
     /// <summary>Distance between renumbered values.</summary>
     public const int Step = 10;
+
+    /// <summary>Spacing a widened run is given when a gap ran out (see <see cref="Assign"/>).</summary>
+    private const int MinSpacing = Step / 2;
 
     /// <summary>The order value for a new entry appended after the ones with <paramref name="existing"/> values.</summary>
     public static int Next(IEnumerable<int> existing)
@@ -65,18 +69,30 @@ public static class ManualOrder
                 int ceiling = current[end];
                 if (ceiling - floor - 1 >= count)
                 {
-                    int step = (ceiling - floor) / (count + 1);
-                    for (int k = 0; k < count; k++)
-                    {
-                        result[i + k] = floor + step * (k + 1);
-                    }
-
+                    Spread(result, i, count, floor, ceiling);
                     previous = result[end - 1];
                     i = end;
                     continue;
                 }
 
-                // No room before the next kept value: renumber the rest of the sequence.
+                // No room before the next kept value: widen the run over the entries after it until
+                // the values up to a kept one leave half a step for each, and spread the run over
+                // that span. The writes stay near the move, and the next moves into this spot find
+                // room again. Only when no such span exists is the rest of the sequence renumbered.
+                int far = end;
+                while (far < n && !(kept[far] && current[far] - floor >= (far - i + 1) * MinSpacing))
+                {
+                    far++;
+                }
+
+                if (far < n)
+                {
+                    Spread(result, i, far - i, floor, current[far]);
+                    previous = result[far - 1];
+                    i = far;
+                    continue;
+                }
+
                 end = n;
             }
 
@@ -91,6 +107,16 @@ public static class ManualOrder
         }
 
         return result;
+    }
+
+    /// <summary>Gives <paramref name="count"/> positions from <paramref name="start"/> evenly spaced values strictly between <paramref name="floor"/> and <paramref name="ceiling"/>.</summary>
+    private static void Spread(int[] result, int start, int count, int floor, int ceiling)
+    {
+        int step = (ceiling - floor) / (count + 1);
+        for (int k = 0; k < count; k++)
+        {
+            result[start + k] = floor + step * (k + 1);
+        }
     }
 
     /// <summary>Marks the positions of one longest strictly increasing subsequence (patience sorting, O(n log n)).</summary>

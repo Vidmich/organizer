@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 using Organizer.Core.Storage;
 
 namespace Organizer.Core.Tests;
@@ -198,5 +198,17 @@ public sealed class MilestoneStateTests : IAsyncLifetime
             (ChangeKind.ItemChanged, true, false),
             (ChangeKind.ItemChanged, false, true));
         _events[1].Item.Should().BeSameAs(_milestone);
+    }
+
+    [Fact]
+    public void A_task_is_overdue_when_not_done_and_due_before_today()
+    {
+        var today = new DateOnly(2026, 10, 1);
+
+        new TaskItem { Due = today.AddDays(-1) }.IsOverdue(today).Should().BeTrue();
+        new TaskItem { Due = today }.IsOverdue(today).Should().BeFalse("due today is not late yet");
+        new TaskItem { Due = today.AddDays(3) }.IsOverdue(today).Should().BeFalse();
+        new TaskItem { Due = today.AddDays(-1), Done = true }.IsOverdue(today).Should().BeFalse("done tasks are never late");
+        new TaskItem().IsOverdue(today).Should().BeFalse("no due date");
     }
 }

@@ -1,4 +1,4 @@
-namespace Organizer.Core.Model;
+﻿namespace Organizer.Core.Model;
 
 /// <summary>Base class for everything stored as an individual <c>NNNN-slug.md</c> file.</summary>
 public abstract class Item
@@ -105,6 +105,9 @@ public sealed class TaskItem : Item
     public Priority Priority { get; set; } = Priority.Medium;
 
     public bool IsMilestone { get; set; }
+
+    /// <summary>True when the task is not done and its due date lies before <paramref name="today"/>.</summary>
+    public bool IsOverdue(DateOnly today) => !Done && Due is { } due && due < today;
 
     public override bool CanHoldItems => IsMilestone;
 

@@ -1,7 +1,8 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Organizer.App.Services;
+using Organizer.Core.Collections;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
@@ -180,7 +181,7 @@ public sealed partial class IssueRowVm : ItemRowVm
 }
 
 /// <summary>Row of a Tasks list: a task or a milestone (group header with progress).</summary>
-public sealed partial class TaskRowVm : ItemRowVm
+public sealed partial class TaskRowVm : ItemRowVm, ISubTaskOwner
 {
     public TaskRowVm(ListPageViewModel owner, TaskItem model)
         : base(owner, model)
@@ -336,7 +337,7 @@ public sealed partial class TaskRowVm : ItemRowVm
     }
 
     /// <summary>Ticks or clears one sub-task in the body and saves the task.</summary>
-    internal void SetSubTaskDone(SubTaskRowVm subTask, bool done)
+    void ISubTaskOwner.SetSubTaskDone(SubTaskRowVm subTask, bool done)
     {
         string body = Checklist.SetDone(Model.Body, subTask.Line, done);
         if (body == Model.Body)
@@ -349,24 +350,7 @@ public sealed partial class TaskRowVm : ItemRowVm
 
     private void RefreshSubTasks()
     {
-        IReadOnlyList<ChecklistItem> items = Checklist.Parse(Model.Body);
-        while (SubTasks.Count > items.Count)
-        {
-            SubTasks.RemoveAt(SubTasks.Count - 1);
-        }
-
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (i < SubTasks.Count)
-            {
-                SubTasks[i].Update(items[i]);
-            }
-            else
-            {
-                SubTasks.Add(new SubTaskRowVm(this, items[i]));
-            }
-        }
-
+        IReadOnlyList<ChecklistItem> items = SubTaskRowVm.Sync(SubTasks, Model.Body, this);
         if (!Model.IsMilestone)
         {
             int done = items.Count(i => i.Done);
@@ -396,24 +380,44 @@ public sealed partial class TaskRowVm : ItemRowVm
         RefreshSubTasks();
     }
 
-    private bool ComputeOverdue() => !Model.Done && Model.Due is { } due && due < DateOnly.FromDateTime(DateTime.Today);
+    private bool ComputeOverdue() => Model.IsOverdue(DateOnly.FromDateTime(DateTime.Today));
+}
+
+/// <summary>A row that shows the checkbox items of its task's body as <see cref="SubTaskRowVm"/> rows under it.</summary>
+public interface ISubTaskOwner
+{
+    /// <summary>Ticks or clears <paramref name="subTask"/> in the task's body and saves the task.</summary>
+    void SetSubTaskDone(SubTaskRowVm subTask, bool done);
 }
 
 /// <summary>
-/// One checkbox item of a task's body, shown as an indented row under the task. Ticking it rewrites
-/// that line of the body; the row is not an item of the list (no selection, drag or delete).
+/// One checkbox item of a task's body, shown as an indented row under the task (on a tasks list
+/// and in a milestone's tasks pane). Ticking it rewrites that line of the body; the row is not an
+/// item of the list (no selection, drag or delete).
 /// </summary>
 public sealed partial class SubTaskRowVm : ObservableObject
 {
     private bool _syncing;
 
-    public SubTaskRowVm(TaskRowVm task, ChecklistItem item)
+    public SubTaskRowVm(ISubTaskOwner task, ChecklistItem item)
     {
         Task = task;
         Update(item);
     }
 
-    public TaskRowVm Task { get; }
+    /// <summary>The row of the task the item belongs to (<see cref="TaskRowVm"/> or <see cref="MilestoneTaskVm"/>).</summary>
+    public ISubTaskOwner Task { get; }
+
+    /// <summary>
+    /// Brings <paramref name="rows"/> in line with the checkbox items of <paramref name="body"/>,
+    /// keeping the instances (a row stands for the n-th item); returns the items.
+    /// </summary>
+    public static IReadOnlyList<ChecklistItem> Sync(List<SubTaskRowVm> rows, string body, ISubTaskOwner owner)
+    {
+        IReadOnlyList<ChecklistItem> items = Checklist.Parse(body);
+        CollectionSync.UpdateByPosition(rows, items, item => new SubTaskRowVm(owner, item), (row, item) => row.Update(item));
+        return items;
+    }
 
     /// <summary>Line of the body the item sits on.</summary>
     public int Line { get; private set; }

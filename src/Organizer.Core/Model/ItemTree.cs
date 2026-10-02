@@ -1,9 +1,10 @@
-namespace Organizer.Core.Model;
+﻿namespace Organizer.Core.Model;
 
 /// <summary>
 /// Navigation of the parent links inside one list (<see cref="Item.ParentId"/>): tasks under their
 /// milestone, notes under their parent note. Broken links are tolerated the same way everywhere:
 /// a parent that is missing, cannot hold items, or would close a cycle puts the item at the top level.
+/// Each method makes a pass over the list; code asking about many items uses <see cref="ItemHierarchy"/>.
 /// </summary>
 public static class ItemTree
 {
@@ -53,8 +54,7 @@ public static class ItemTree
         item.Id == ancestor.Id || AncestorsOf(list, item).Any(a => a.Id == ancestor.Id);
 
     /// <summary>The items directly under <paramref name="parent"/>, in list order.</summary>
-    public static IEnumerable<Item> ChildrenOf(ItemList list, Item parent) =>
-        list.Items.Where(i => ParentOf(list, i) is { } p && p.Id == parent.Id);
+    public static IReadOnlyList<Item> ChildrenOf(ItemList list, Item parent) => ItemHierarchy.Of(list).ChildrenOf(parent);
 
     /// <summary>The parent link as written, checked for existence and kind only (no cycle check).</summary>
     private static Item? RawParent(ItemList list, Item item)

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Organizer.Core.Model;
@@ -325,6 +325,25 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     }
 
     // ---------------------------------------------------------------- milestones & tasks
+
+    [Fact]
+    public async Task Milestone_filter_resolves_each_task_list_on_its_own()
+    {
+        // Milestone #1 exists in both lists; each task belongs to the #1 of its own list.
+        string project = await NewProject("ms2");
+        await Call("create_task_list", new { project, name = "Later" });
+        await Call("create_milestone", new { project, list = "Todo", title = "Todo release" });
+        await Call("create_milestone", new { project, list = "Later", title = "Later release" });
+        await Call("create_task", new { project, list = "Todo", title = "Todo task", milestone = 1 });
+        await Call("create_task", new { project, list = "Later", title = "Later task", milestone = 1 });
+        await Call("create_task", new { project, list = "Later", title = "Later loose" });
+
+        Titles(await Call("list_tasks", new { project, milestone = 1 })).Should().BeEquivalentTo("Todo task", "Later task");
+        Titles(await Call("list_tasks", new { project, milestone = 0 })).Should().Equal("Later loose");
+        Titles(await Call("list_tasks", new { project, list = "Later", milestone = 1 })).Should().Equal("Later task");
+        JsonElement milestones = await Call("list_milestones", new { project });
+        milestones.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("taskCount").GetInt32()).Should().Equal(1, 1);
+    }
 
     [Fact]
     public async Task Milestones_group_tasks()

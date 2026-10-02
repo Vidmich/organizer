@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -127,9 +127,12 @@ public sealed partial class OrganizerTools
         IEnumerable<TaskItem> tasks = ItemsOf(lists).OfType<TaskItem>().Where(t => !t.IsMilestone);
         if (milestone is { } m)
         {
+            // Resolve each list's links once, not once per task.
+            Dictionary<ItemList, ItemHierarchy> hierarchies = lists.ToDictionary(l => l, ItemHierarchy.Of);
+            Item? ParentOf(TaskItem t) => hierarchies.TryGetValue(t.List!, out ItemHierarchy? h) ? h.ParentOf(t) : ItemTree.ParentOf(t.List!, t);
             tasks = m > 0
-                ? tasks.Where(t => ItemTree.ParentOf(t.List!, t)?.Id == m)
-                : tasks.Where(t => ItemTree.ParentOf(t.List!, t) is null);
+                ? tasks.Where(t => ParentOf(t)?.Id == m)
+                : tasks.Where(t => ParentOf(t) is null);
         }
 
         if (done is { } d)

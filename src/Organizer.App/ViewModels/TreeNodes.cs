@@ -193,12 +193,13 @@ public sealed class ListNodeVm : TreeNodeViewModel
         }
 
         var nodes = new Dictionary<int, ItemNodeVm>();
+        ItemHierarchy hierarchy = ItemHierarchy.Of(Model);
         IEnumerable<Item> ordered = Model.Items.Where(i => !i.IsArchived).OrderBy(i => i.Order).ThenBy(i => i.Id);
-        foreach (Item item in ordered.OrderBy(i => ItemTree.DepthOf(Model, i))) // parents before their children; stable within a depth
+        foreach (Item item in ordered.OrderBy(hierarchy.DepthOf)) // parents before their children; stable within a depth
         {
             TreeNodeViewModel parent = item.Folder is { } folder
                 ? FindFolder(folder) ?? (TreeNodeViewModel)this
-                : ItemTree.ParentOf(Model, item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
+                : hierarchy.ParentOf(item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
             var node = new ItemNodeVm(Owner, this, parent, item);
             node.IsExpanded = state.For(node);
             TreeOrder.Insert(parent.Children, node, TreeOrder.Items);

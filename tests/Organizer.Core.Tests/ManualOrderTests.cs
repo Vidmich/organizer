@@ -1,4 +1,4 @@
-using Organizer.Core.Storage;
+﻿using Organizer.Core.Storage;
 
 namespace Organizer.Core.Tests;
 
@@ -42,6 +42,54 @@ public sealed class ManualOrderTests
         ManualOrder.Assign([0, 10, 12, 11, 20]).Should().Equal(0, 10, 20, 30, 40);
         // a gap of one value is enough for one entry
         ManualOrder.Assign([1, 5, 6, 2, 9]).Should().Equal(1, 5, 6, 7, 9);
+    }
+
+    [Fact]
+    public void An_exhausted_gap_respreads_its_neighbourhood_not_the_rest_of_a_long_list()
+    {
+        // 1000 entries ten apart; the entry at 900 is dragged behind the first one again and again.
+        // Three moves fit into the gap; the fourth used to renumber everything after it (~1000 writes).
+        int[] values = Enumerable.Range(0, 1000).Select(i => i * ManualOrder.Step).ToArray();
+        for (int move = 0; move < 30; move++)
+        {
+            List<int> moved = [.. values];
+            int value = moved[900];
+            moved.RemoveAt(900);
+            moved.Insert(1, value);
+
+            int[] result = ManualOrder.Assign(moved);
+
+            result.Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+            int writes = result.Where((v, k) => v != moved[k]).Count();
+            writes.Should().BeLessThanOrEqualTo(2 * (move + 2), $"move {move} only touches the crowded spot");
+            result[^1].Should().Be(moved[^1], "the end of the list is never renumbered");
+            values = result;
+        }
+    }
+
+    [Fact]
+    public void Random_drags_keep_the_order_valid_and_the_writes_few()
+    {
+        var random = new Random(3);
+        int[] values = Enumerable.Range(0, 300).Select(i => i * ManualOrder.Step).ToArray();
+        int total = 0;
+        for (int move = 0; move < 500; move++)
+        {
+            List<int> moved = [.. values];
+            int from = random.Next(moved.Count);
+            int value = moved[from];
+            moved.RemoveAt(from);
+            moved.Insert(random.Next(moved.Count + 1), value);
+
+            int[] result = ManualOrder.Assign(moved);
+
+            result.Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
+            result[0].Should().BeGreaterThanOrEqualTo(0);
+            total += result.Where((v, k) => v != moved[k]).Count();
+            values = result;
+        }
+
+        (total / 500.0).Should().BeLessThan(3, "a drag rewrites the moved entry and, rarely, a few neighbours");
     }
 
     [Fact]

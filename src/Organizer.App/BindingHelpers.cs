@@ -69,7 +69,7 @@ public sealed partial class MilestoneRowTemplateSelector : DataTemplateSelector
     protected override DataTemplate? SelectTemplateCore(object item) => item switch
     {
         MilestoneTaskVm => TaskTemplate,
-        MilestoneSubTaskVm => SubTaskTemplate,
+        SubTaskRowVm => SubTaskTemplate,
         _ => base.SelectTemplateCore(item),
     };
 

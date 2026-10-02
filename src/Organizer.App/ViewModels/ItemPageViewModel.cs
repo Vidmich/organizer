@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
 using Organizer.App.Views;
+using Organizer.Core.Collections;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 using Organizer.Core.Settings;
@@ -253,7 +254,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     /// <summary>The tasks assigned to this milestone, in the list's manual order (see <see cref="MilestoneTaskVm"/>).</summary>
     private readonly List<MilestoneTaskVm> _milestoneTasks = [];
 
-    /// <summary>What the tasks pane lists: each of <see cref="_milestoneTasks"/> followed by its <see cref="MilestoneSubTaskVm"/> rows while expanded.</summary>
+    /// <summary>What the tasks pane lists: each of <see cref="_milestoneTasks"/> followed by its <see cref="SubTaskRowVm"/> rows while expanded.</summary>
     public ObservableCollection<object> MilestoneRows { get; } = [];
 
     /// <summary>The tasks pane is shown for a saved milestone (nothing can be assigned to a draft yet).</summary>
@@ -506,26 +507,27 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             .OrderBy(t => t.Order)
             .ThenBy(t => t.Id)
             .ToList();
-        _milestoneTasks.RemoveAll(row => !tasks.Any(t => t.Id == row.Id));
-        for (int i = 0; i < tasks.Count; i++)
+        // Rows are matched by id: an external reload replaces the task instances. A hand-edited
+        // list can hold an id twice; each row is reused once at most.
+        var existing = new Dictionary<int, MilestoneTaskVm>();
+        foreach (MilestoneTaskVm row in _milestoneTasks)
         {
-            TaskItem task = tasks[i];
-            int at = _milestoneTasks.FindIndex(row => row.Id == task.Id);
-            if (at < 0)
+            existing.TryAdd(row.Id, row);
+        }
+
+        _milestoneTasks.Clear();
+        foreach (TaskItem task in tasks)
+        {
+            if (existing.Remove(task.Id, out MilestoneTaskVm? row))
             {
-                _milestoneTasks.Insert(i, new MilestoneTaskVm(this, task));
+                row.Attach(task);
             }
             else
             {
-                MilestoneTaskVm row = _milestoneTasks[at];
-                if (at != i)
-                {
-                    _milestoneTasks.RemoveAt(at);
-                    _milestoneTasks.Insert(i, row);
-                }
-
-                row.Attach(task);
+                row = new MilestoneTaskVm(this, task);
             }
+
+            _milestoneTasks.Add(row);
         }
 
         SyncMilestoneRows();
@@ -546,26 +548,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             }
         }
 
-        for (int i = MilestoneRows.Count - 1; i >= 0; i--)
-        {
-            if (!wanted.Contains(MilestoneRows[i]))
-            {
-                MilestoneRows.RemoveAt(i);
-            }
-        }
-
-        for (int i = 0; i < wanted.Count; i++)
-        {
-            int at = MilestoneRows.IndexOf(wanted[i]);
-            if (at < 0)
-            {
-                MilestoneRows.Insert(i, wanted[i]);
-            }
-            else if (at != i)
-            {
-                MilestoneRows.Move(at, i);
-            }
-        }
+        CollectionSync.Reconcile(MilestoneRows, wanted);
     }
 
     /// <summary>A task row of the pane was expanded or collapsed: its sub-task rows appear or go.</summary>
@@ -625,7 +608,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         TaskItem? task = row switch
         {
             MilestoneTaskVm t => t.Model,
-            MilestoneSubTaskVm s => s.Task.Model,
+            SubTaskRowVm { Task: MilestoneTaskVm t } => t.Model,
             _ => null,
         };
         if (task is not null)

@@ -1,4 +1,4 @@
-namespace Organizer.Core.Markdown;
+﻿namespace Organizer.Core.Markdown;
 
 /// <summary>
 /// A Markdown file split into YAML front matter and body.
@@ -11,20 +11,6 @@ namespace Organizer.Core.Markdown;
 /// </summary>
 public sealed class MarkdownDocument
 {
-    public MarkdownDocument()
-    {
-    }
-
-    public MarkdownDocument(IEnumerable<KeyValuePair<string, object?>> frontMatter, string body)
-    {
-        foreach (var kv in frontMatter)
-        {
-            FrontMatter[kv.Key] = kv.Value;
-        }
-
-        Body = body;
-    }
-
     /// <summary>Front-matter keys in file order.</summary>
     public OrderedDictionary<string, object?> FrontMatter { get; } = new(StringComparer.Ordinal);
 

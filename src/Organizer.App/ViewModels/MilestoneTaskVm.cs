@@ -1,4 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
+﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml;
 using Organizer.Core.Markdown;
@@ -9,9 +9,9 @@ namespace Organizer.App.ViewModels;
 /// <summary>
 /// One task of a milestone as the milestone's page lists it (see <see cref="ItemPageViewModel.MilestoneRows"/>):
 /// the Done checkbox saves the task, the rest is read-only; opening the task shows its own page. The checkbox
-/// items of the body follow as <see cref="SubTasks"/> rows while the task is expanded, as on the list page.
+/// items of the body follow as <see cref="SubTasks"/> rows (<see cref="SubTaskRowVm"/>) while the task is expanded, as on the list page.
 /// </summary>
-public sealed partial class MilestoneTaskVm : ObservableObject
+public sealed partial class MilestoneTaskVm : ObservableObject, ISubTaskOwner
 {
     private readonly ItemPageViewModel _owner;
     private bool _syncing;
@@ -54,7 +54,7 @@ public sealed partial class MilestoneTaskVm : ObservableObject
     public partial bool ShowsProgress { get; set; }
 
     /// <summary>The checkbox items of the body (<see cref="Checklist"/>), shown as rows under this one. Instances are kept across refreshes.</summary>
-    public List<MilestoneSubTaskVm> SubTasks { get; } = [];
+    public List<SubTaskRowVm> SubTasks { get; } = [];
 
     /// <summary>False while the sub-task rows are hidden.</summary>
     [ObservableProperty]
@@ -90,7 +90,7 @@ public sealed partial class MilestoneTaskVm : ObservableObject
             Title = Model.Title.Length > 0 ? Model.Title : $"#{Model.Id}";
             IdText = $"#{Model.Id}";
             DueText = ListOptions.DueText(Model.Due);
-            IsOverdue = !Model.Done && Model.Due is { } due && due < DateOnly.FromDateTime(DateTime.Today);
+            IsOverdue = Model.IsOverdue(DateOnly.FromDateTime(DateTime.Today));
             Priority = ListOptions.ForPriority(Model.Priority);
             RefreshSubTasks();
         }
@@ -102,23 +102,7 @@ public sealed partial class MilestoneTaskVm : ObservableObject
 
     private void RefreshSubTasks()
     {
-        IReadOnlyList<ChecklistItem> items = Checklist.Parse(Model.Body);
-        while (SubTasks.Count > items.Count)
-        {
-            SubTasks.RemoveAt(SubTasks.Count - 1);
-        }
-
-        for (int i = 0; i < items.Count; i++)
-        {
-            if (i < SubTasks.Count)
-            {
-                SubTasks[i].Update(items[i]);
-            }
-            else
-            {
-                SubTasks.Add(new MilestoneSubTaskVm(this, items[i]));
-            }
-        }
+        IReadOnlyList<ChecklistItem> items = SubTaskRowVm.Sync(SubTasks, Model.Body, this);
 
         ShowsProgress = items.Count > 0;
         ProgressText = items.Count > 0 ? $"{items.Count(i => i.Done)}/{items.Count}" : "";
@@ -139,7 +123,7 @@ public sealed partial class MilestoneTaskVm : ObservableObject
     }
 
     /// <summary>Ticks or clears one sub-task in the body and saves the task.</summary>
-    internal void SetSubTaskDone(MilestoneSubTaskVm subTask, bool done)
+    void ISubTaskOwner.SetSubTaskDone(SubTaskRowVm subTask, bool done)
     {
         string body = Checklist.SetDone(Model.Body, subTask.Line, done);
         if (body != Model.Body)
@@ -149,55 +133,4 @@ public sealed partial class MilestoneTaskVm : ObservableObject
     }
 
     public override string ToString() => $"#{Id} {Title}";
-}
-
-/// <summary>
-/// One checkbox item of a milestone task's body, shown as an indented row under the task on the
-/// milestone's page. Ticking it rewrites that line of the body and saves the task.
-/// </summary>
-public sealed partial class MilestoneSubTaskVm : ObservableObject
-{
-    private bool _syncing;
-
-    public MilestoneSubTaskVm(MilestoneTaskVm task, ChecklistItem item)
-    {
-        Task = task;
-        Update(item);
-    }
-
-    public MilestoneTaskVm Task { get; }
-
-    /// <summary>Line of the body the item sits on.</summary>
-    public int Line { get; private set; }
-
-    [ObservableProperty]
-    public partial bool Done { get; set; }
-
-    [ObservableProperty]
-    public partial string Text { get; set; } = "";
-
-    public void Update(ChecklistItem item)
-    {
-        _syncing = true;
-        try
-        {
-            Line = item.Line;
-            Done = item.Done;
-            Text = NoteRowVm.PlainText(item.Text);
-        }
-        finally
-        {
-            _syncing = false;
-        }
-    }
-
-    partial void OnDoneChanged(bool value)
-    {
-        if (!_syncing)
-        {
-            Task.SetSubTaskDone(this, value);
-        }
-    }
-
-    public override string ToString() => $"[{(Done ? 'x' : ' ')}] {Text}";
 }

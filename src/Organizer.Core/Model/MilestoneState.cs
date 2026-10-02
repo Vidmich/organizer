@@ -1,4 +1,4 @@
-namespace Organizer.Core.Model;
+﻿namespace Organizer.Core.Model;
 
 /// <summary>
 /// The done state of a milestone follows its tasks: a milestone that has tasks is done exactly
@@ -15,30 +15,33 @@ public static class MilestoneState
     public static bool? DerivedDone(ItemList list, TaskItem milestone)
     {
         ArgumentNullException.ThrowIfNull(list);
+        return DerivedDone(ItemHierarchy.Of(list), milestone);
+    }
+
+    /// <summary>As <see cref="DerivedDone(ItemList, TaskItem)"/>, with the list's links already resolved.</summary>
+    public static bool? DerivedDone(ItemHierarchy hierarchy, TaskItem milestone)
+    {
+        ArgumentNullException.ThrowIfNull(hierarchy);
         ArgumentNullException.ThrowIfNull(milestone);
         if (!milestone.IsMilestone)
         {
             return null;
         }
 
-        bool any = false;
-        bool all = true;
-        foreach (Item child in ItemTree.ChildrenOf(list, milestone))
-        {
-            any = true;
-            if (child is TaskItem { Done: false })
-            {
-                all = false;
-            }
-        }
-
-        return any ? all : null;
+        IReadOnlyList<Item> children = hierarchy.ChildrenOf(milestone);
+        return children.Count == 0 ? null : children.All(c => c is not TaskItem { Done: false });
     }
 
     /// <summary>Sets <paramref name="milestone"/>'s Done to the derived state when it has tasks; true when that changed it.</summary>
     public static bool Apply(ItemList list, TaskItem milestone)
     {
-        if (DerivedDone(list, milestone) is not { } done || done == milestone.Done)
+        ArgumentNullException.ThrowIfNull(list);
+        return Apply(ItemHierarchy.Of(list), milestone);
+    }
+
+    private static bool Apply(ItemHierarchy hierarchy, TaskItem milestone)
+    {
+        if (DerivedDone(hierarchy, milestone) is not { } done || done == milestone.Done)
         {
             return false;
         }
@@ -57,9 +60,12 @@ public static class MilestoneState
             return changed;
         }
 
+        // One resolution of the links serves every milestone: a milestone's Done is not part of
+        // the links, so changing it on the way does not make the snapshot stale.
+        ItemHierarchy hierarchy = ItemHierarchy.Of(list);
         foreach (TaskItem milestone in list.Items.OfType<TaskItem>().Where(t => t.IsMilestone).ToList())
         {
-            if (Apply(list, milestone))
+            if (Apply(hierarchy, milestone))
             {
                 changed.Add(milestone);
             }

@@ -1,4 +1,4 @@
-using Organizer.Core.Model;
+﻿using Organizer.Core.Model;
 using Organizer.Core.Search;
 
 namespace Organizer.Mcp.Tools;
@@ -145,7 +145,7 @@ public sealed record ItemInfo
                 Due = milestone.Due?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
                 Priority = EnumNames.ToName(milestone.Priority),
                 IsMilestone = true,
-                TaskCount = ItemTree.ChildrenOf(list, milestone).Count(),
+                TaskCount = ItemTree.ChildrenOf(list, milestone).Count,
                 DoneTaskCount = ItemTree.ChildrenOf(list, milestone).OfType<TaskItem>().Count(t => t.Done),
             },
             TaskItem task => info with
