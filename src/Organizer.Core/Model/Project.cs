@@ -29,7 +29,7 @@ public sealed class Project
 
     public DateTimeOffset Created { get; set; }
 
-    public IList<ItemList> Lists { get; } = new List<ItemList>();
+    public IList<ItemList> Lists { get; } = new SnapshotList<ItemList>();
 
     public override string ToString() => Name;
 }

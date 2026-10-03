@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.App.Services;
@@ -524,29 +524,7 @@ public sealed partial class MainViewModel
     private IOrganizerRepository RequireRepository() =>
         _repository ?? throw new InvalidOperationException("No data folder is open.");
 
-    private async Task RunAsync(string action, Func<Task> work)
-    {
-        try
-        {
-            await work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private Task RunAsync(string action, Func<Task> work) => _actions.RunAsync(action, work);
 
-    private void Run(string action, Action work)
-    {
-        try
-        {
-            work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private void Run(string action, Action work) => _actions.Run(action, work);
 }

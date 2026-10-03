@@ -117,4 +117,27 @@ public class CollectionSyncTests
         rows.Select(r => r[0]).Should().Equal("p", "q", "new r");
         rows[0].Should().BeSameAs(first);
     }
+
+    [Fact]
+    public void Without_moves_a_move_is_a_remove_and_an_insert()
+    {
+        var target = new ObservableCollection<Row> { A, B, C };
+        var changes = new List<NotifyCollectionChangedAction>();
+        target.CollectionChanged += (_, e) => changes.Add(e.Action);
+
+        CollectionSync.Reconcile(target, [C, A, B], useMove: false);
+
+        target.Should().Equal(C, A, B);
+        changes.Should().Equal(NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Add);
+    }
+
+    [Fact]
+    public void RemoveMissing_keeps_only_the_wanted_entries_in_their_order()
+    {
+        var target = new List<Row> { A, B, C, D };
+
+        CollectionSync.RemoveMissing(target, new HashSet<Row>([D, B], ReferenceEqualityComparer.Instance));
+
+        target.Should().Equal(B, D);
+    }
 }

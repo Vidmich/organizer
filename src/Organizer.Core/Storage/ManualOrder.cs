@@ -1,4 +1,4 @@
-﻿namespace Organizer.Core.Storage;
+namespace Organizer.Core.Storage;
 
 /// <summary>
 /// Assigns <c>order</c> values to a manually arranged sequence while changing as few of them as

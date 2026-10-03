@@ -1,4 +1,4 @@
-﻿namespace Organizer.Core.Model;
+namespace Organizer.Core.Model;
 
 /// <summary>Base class for everything stored as an individual <c>NNNN-slug.md</c> file.</summary>
 public abstract class Item

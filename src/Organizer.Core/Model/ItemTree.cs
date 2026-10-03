@@ -1,4 +1,4 @@
-﻿namespace Organizer.Core.Model;
+namespace Organizer.Core.Model;
 
 /// <summary>
 /// Navigation of the parent links inside one list (<see cref="Item.ParentId"/>): tasks under their

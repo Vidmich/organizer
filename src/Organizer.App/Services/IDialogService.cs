@@ -1,4 +1,4 @@
-﻿namespace Organizer.App.Services;
+namespace Organizer.App.Services;
 
 /// <summary>Answer to <see cref="IDialogService.AskSaveAsync"/>.</summary>
 public enum SaveChoice

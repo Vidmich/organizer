@@ -29,6 +29,7 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly IUiDispatcher _dispatcher;
     private readonly McpController _mcp;
     private readonly ILogger<MainViewModel> _logger;
+    private readonly ActionReporter _actions;
 
     private IOrganizerRepository? _repository;
     private CancellationTokenSource? _treePersistCts;
@@ -91,6 +92,7 @@ public sealed partial class MainViewModel : ObservableObject
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _mcp = mcp ?? throw new ArgumentNullException(nameof(mcp));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _actions = new ActionReporter(_logger, (severity, title, message) => ShowMessage(severity, title, message));
     }
 
     public static string AppTitle => "Organizer";

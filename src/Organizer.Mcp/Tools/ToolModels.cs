@@ -1,4 +1,4 @@
-﻿using Organizer.Core.Model;
+using Organizer.Core.Model;
 using Organizer.Core.Search;
 
 namespace Organizer.Mcp.Tools;

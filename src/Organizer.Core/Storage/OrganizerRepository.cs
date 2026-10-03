@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organizer.Core.Model;
 
@@ -307,6 +307,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
             }
 
             await new ExternalSync(this, events).RunAsync(changedPaths, ct).ConfigureAwait(false);
+            CoalesceItemEvents(events);
             await ReconcileMilestonesAsync(ListsTouchedBy(events), events, ct).ConfigureAwait(false);
         }
         finally
@@ -315,6 +316,52 @@ public sealed class OrganizerRepository : IOrganizerRepository
         }
 
         RaiseAll(events);
+    }
+
+    /// <summary>Item changes of one list in one external batch from this many on are reported as one <see cref="ChangeKind.StructureChanged"/> (see <see cref="CoalesceItemEvents"/>).</summary>
+    internal const int CoalesceThreshold = 20;
+
+    /// <summary>
+    /// A checkout, a sync tool or a script can change hundreds of files of a list at once. Each item
+    /// event makes every view patch its rows and lay the list out again, so many of them cost the UI
+    /// seconds; one <see cref="ChangeKind.StructureChanged"/> for the list makes each view rebuild it
+    /// once (unchanged items keep their instances, as after a list reload). Smaller batches keep their
+    /// item events, which views apply more precisely.
+    /// </summary>
+    private static void CoalesceItemEvents(List<RepositoryChangedEventArgs> events)
+    {
+        static bool IsItemEvent(RepositoryChangedEventArgs e) =>
+            e.Kind is ChangeKind.ItemAdded or ChangeKind.ItemChanged or ChangeKind.ItemRemoved && e.List is not null;
+
+        var crowded = events.Where(IsItemEvent)
+            .GroupBy(e => e.List!)
+            .Where(g => g.Count() >= CoalesceThreshold)
+            .Select(g => g.Key)
+            .ToHashSet();
+        if (crowded.Count == 0)
+        {
+            return;
+        }
+
+        var reported = events.Where(e => e.Kind == ChangeKind.StructureChanged && e.List is not null).Select(e => e.List!).ToHashSet();
+        var result = new List<RepositoryChangedEventArgs>(events.Count);
+        foreach (RepositoryChangedEventArgs e in events)
+        {
+            if (IsItemEvent(e) && crowded.Contains(e.List!))
+            {
+                if (reported.Add(e.List!))
+                {
+                    result.Add(new RepositoryChangedEventArgs(ChangeKind.StructureChanged, e.List!.Project, e.List) { IsExternal = true });
+                }
+
+                continue;
+            }
+
+            result.Add(e);
+        }
+
+        events.Clear();
+        events.AddRange(result);
     }
 
     /// <summary>The task lists an external batch may have changed: the lists of the events, every list of a reloaded project, all of them after a reset.</summary>

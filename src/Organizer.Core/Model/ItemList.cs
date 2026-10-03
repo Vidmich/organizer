@@ -34,10 +34,10 @@ public sealed class ItemList
     public DateTimeOffset Created { get; set; }
 
     /// <summary>Every item of the list, at the top level or inside a folder (see <see cref="Item.Folder"/>).</summary>
-    public IList<Item> Items { get; } = new List<Item>();
+    public IList<Item> Items { get; } = new SnapshotList<Item>();
 
     /// <summary>The folders at the top level of the list, by name (notes lists only; see <see cref="NoteFolder"/>).</summary>
-    public IList<NoteFolder> Folders { get; } = new List<NoteFolder>();
+    public IList<NoteFolder> Folders { get; } = new SnapshotList<NoteFolder>();
 
     /// <summary>Every folder of the list, depth first.</summary>
     public IEnumerable<NoteFolder> AllFolders()

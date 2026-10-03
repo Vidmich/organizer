@@ -1,4 +1,4 @@
-﻿using Organizer.Core.Model;
+using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
 

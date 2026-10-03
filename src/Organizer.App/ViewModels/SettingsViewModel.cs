@@ -24,6 +24,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly IUiDispatcher _dispatcher;
     private readonly MainViewModel _owner;
     private readonly ILogger<SettingsViewModel> _logger;
+    private readonly ActionReporter _actions;
     private IOrganizerRepository? _repository;
     private bool _syncing;
     private bool _disposed;
@@ -44,6 +45,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _actions = new ActionReporter(_logger, (severity, title, message) => _owner.ShowMessage(severity, title, message));
 
         McpTools = new McpToolsVm();
         LoadFromSettings();
@@ -446,31 +448,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     // ----- helpers ------------------------------------------------------------------------------
 
-    private async Task RunAsync(string action, Func<Task> work)
-    {
-        try
-        {
-            await work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private Task RunAsync(string action, Func<Task> work) => _actions.RunAsync(action, work);
 
-    private void Run(string action, Action work)
-    {
-        try
-        {
-            work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private void Run(string action, Action work) => _actions.Run(action, work);
 
     public void Dispose()
     {

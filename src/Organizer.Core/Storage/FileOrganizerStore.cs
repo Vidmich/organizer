@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Organizer.Core.Markdown;
@@ -173,19 +173,22 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             }
         }
 
+        // Collected first and published once, sorted: adding one by one would copy the list's
+        // snapshot (see SnapshotList) for every item.
+        var items = new List<Item>();
         foreach (FileInfo file in ItemFiles(list))
         {
             ct.ThrowIfCancellationRequested();
-            var item = LoadItem(list, file, index);
-            if (item is not null)
+            if (LoadItem(list, file, index) is { } item)
             {
-                list.Items.Add(item);
+                items.Add(item);
             }
         }
 
+        list.Items.ReplaceAll(items.OrderBy(i => i.Order).ThenBy(i => i.Id));
+
         // nextId in _list.md can lag behind files copied in from elsewhere; never hand out a used id.
         list.NextId = Math.Max(list.NextId, MaxItemId(list) + 1);
-        SortItems(list);
 
         var existing = project.Lists.FirstOrDefault(l => l.Path.Equals(listPath, PathGuard.PathComparison));
         if (existing is not null)
@@ -542,11 +545,7 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             }
         }
 
-        project.Lists.Clear();
-        foreach (var list in ordered)
-        {
-            project.Lists.Add(list);
-        }
+        project.Lists.ReplaceAll(ordered);
     }
 
     /// <summary>Rewrites <c>_list.md</c> with the list's current order, keeping description and unknown fields.</summary>
@@ -697,11 +696,7 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             await WriteItemAsync(item, list, ct).ConfigureAwait(false);
         }
 
-        list.Items.Clear();
-        foreach (var item in ordered)
-        {
-            list.Items.Add(item);
-        }
+        list.Items.ReplaceAll(ordered);
     }
 
     // ---------------------------------------------------------------- item helpers
@@ -884,20 +879,11 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             .OrderBy(l => l.Order)
             .ThenBy(l => l.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-        project.Lists.Clear();
-        foreach (var l in sorted)
-        {
-            project.Lists.Add(l);
-        }
+        project.Lists.ReplaceAll(sorted);
     }
 
     private static void SortItems(ItemList list)
     {
-        var sorted = list.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList();
-        list.Items.Clear();
-        foreach (var i in sorted)
-        {
-            list.Items.Add(i);
-        }
+        list.Items.ReplaceAll(list.Items.OrderBy(i => i.Order).ThenBy(i => i.Id).ToList());
     }
 }

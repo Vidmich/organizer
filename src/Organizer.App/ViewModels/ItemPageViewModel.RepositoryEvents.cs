@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
 

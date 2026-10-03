@@ -40,7 +40,7 @@ public sealed class NoteFolder
     public IDictionary<string, object?> ExtraFields { get; } = new OrderedDictionary<string, object?>(StringComparer.Ordinal);
 
     /// <summary>The folders directly inside this one, by name.</summary>
-    public IList<NoteFolder> Folders { get; } = new List<NoteFolder>();
+    public IList<NoteFolder> Folders { get; } = new SnapshotList<NoteFolder>();
 
     /// <summary>The items directly inside this folder, in list order.</summary>
     public IEnumerable<Item> Items => List.Items.Where(i => ReferenceEquals(i.Folder, this));

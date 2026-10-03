@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml.Controls;
 using Organizer.Core.Model;
@@ -529,8 +529,15 @@ public sealed partial class MainViewModel
         sorted.Sort(order);
         for (int target = 0; target < sorted.Count; target++)
         {
-            int current = siblings.IndexOf(sorted[target]);
-            if (current != target)
+            // Everything before target is in place already, so the node is at target or after it:
+            // searching from there keeps a nearly sorted list (one item moved) linear.
+            int current = target;
+            while (current < siblings.Count && !ReferenceEquals(siblings[current], sorted[target]))
+            {
+                current++;
+            }
+
+            if (current != target && current < siblings.Count)
             {
                 MoveSibling(siblings, current, target);
             }

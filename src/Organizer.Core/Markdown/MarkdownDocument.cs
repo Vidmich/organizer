@@ -1,4 +1,4 @@
-﻿namespace Organizer.Core.Markdown;
+namespace Organizer.Core.Markdown;
 
 /// <summary>
 /// A Markdown file split into YAML front matter and body.

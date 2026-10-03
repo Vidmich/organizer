@@ -23,10 +23,13 @@ public sealed class SearchMatcher
 
     private readonly Term[] _terms;
 
+    private readonly bool _matchesAll;
+
     public SearchMatcher(SearchQuery query)
     {
         Query = query ?? throw new ArgumentNullException(nameof(query));
         _terms = query.Terms.Select(Term.Parse).ToArray();
+        _matchesAll = _terms.Length == 0 && !query.HasFilters;
     }
 
     public SearchQuery Query { get; }
@@ -46,8 +49,44 @@ public sealed class SearchMatcher
         return item.Tags.ToArray();
     }
 
-    /// <summary>Whether <paramref name="item"/> passes the filters and contains every term.</summary>
-    public bool IsMatch(Item item) => Match(item, LabelsOf(item)) is not null;
+    /// <summary>
+    /// Whether <paramref name="item"/> passes the filters and contains every term: the same answer as
+    /// <see cref="Match(Item)"/> being non-null, without the score and the snippet, gathering the
+    /// labels only when a label filter or a term needs them, and at once for an empty query. List
+    /// pages ask this for every row on every change.
+    /// </summary>
+    public bool IsMatch(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        if (_matchesAll)
+        {
+            return true;
+        }
+
+        IReadOnlyList<string>? labels = null;
+        if (!PassesFilters(item, labels))
+        {
+            return false;
+        }
+
+        foreach (Term term in _terms)
+        {
+            if (term.Id is { } id)
+            {
+                if (item.Id != id)
+                {
+                    return false;
+                }
+            }
+            else if (!item.Title.Contains(term.Text, Comparison) && !item.Body.Contains(term.Text, Comparison)
+                && !(labels ??= LabelsOf(item)).Any(l => l.Contains(term.Text, Comparison)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Scores <paramref name="item"/>, or returns null when it does not match.</summary>
     public SearchHit? Match(Item item) => Match(item, LabelsOf(item));
@@ -119,7 +158,8 @@ public sealed class SearchMatcher
         return new SearchHit(item, snippet, best, score);
     }
 
-    private bool PassesFilters(Item item, IReadOnlyList<string> labels)
+    /// <summary>The query's filters; <paramref name="labels"/> are gathered here when null and a label filter needs them.</summary>
+    private bool PassesFilters(Item item, IReadOnlyList<string>? labels)
     {
         SearchQuery q = Query;
         if (q.Type is { } type && item.ListType != type)
@@ -165,7 +205,7 @@ public sealed class SearchMatcher
             }
         }
 
-        if (q.Label is { } label && !labels.Any(l => string.Equals(l, label.Trim(), Comparison)))
+        if (q.Label is { } label && !(labels ?? LabelsOf(item)).Any(l => string.Equals(l, label.Trim(), Comparison)))
         {
             return false;
         }

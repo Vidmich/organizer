@@ -13,9 +13,10 @@ public static class CollectionSync
     /// Turns <paramref name="target"/> into <paramref name="desired"/> with removes, moves and
     /// inserts only (moves are <see cref="ObservableCollection{T}.Move"/> where available, so a bound
     /// view sees one move instead of a remove and an insert). <paramref name="desired"/> must not
-    /// contain an entry twice.
+    /// contain an entry twice. <paramref name="useMove"/> false moves by removing and inserting, for
+    /// views that ignore a move (the WinUI <c>TreeView</c>).
     /// </summary>
-    public static void Reconcile<T>(IList<T> target, IReadOnlyList<T> desired)
+    public static void Reconcile<T>(IList<T> target, IReadOnlyList<T> desired, bool useMove = true)
         where T : class
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -42,7 +43,7 @@ public static class CollectionSync
             {
                 target.Insert(i, want);
             }
-            else if (target is ObservableCollection<T> observable)
+            else if (useMove && target is ObservableCollection<T> observable)
             {
                 observable.Move(current, i);
             }
@@ -84,6 +85,21 @@ public static class CollectionSync
             else
             {
                 rows.Add(create(sources[i]));
+            }
+        }
+    }
+
+    /// <summary>Removes the entries of <paramref name="target"/> that are not in <paramref name="keep"/> (the first half of <see cref="Reconcile{T}"/>, for callers that must remove from several lists before inserting into any).</summary>
+    public static void RemoveMissing<T>(IList<T> target, IReadOnlySet<T> keep)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentNullException.ThrowIfNull(keep);
+        for (int i = target.Count - 1; i >= 0; i--)
+        {
+            if (!keep.Contains(target[i]))
+            {
+                target.RemoveAt(i);
             }
         }
     }

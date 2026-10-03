@@ -1,4 +1,4 @@
-﻿using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media;
 using Organizer.Core.Model;
 using Microsoft.UI;
 using Windows.UI;

@@ -1,4 +1,4 @@
-﻿using Organizer.Core.Storage;
+using Organizer.Core.Storage;
 
 namespace Organizer.Core.Tests;
 

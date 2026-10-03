@@ -64,6 +64,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     private readonly IDialogService _dialogs;
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger<ItemPageViewModel> _logger;
+    private readonly ActionReporter _actions;
     private readonly IOrganizerRepository? _repository;
     private CancellationTokenSource? _previewCts;
     private CancellationTokenSource? _autosaveCts;
@@ -122,6 +123,7 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         _dialogs = dialogs;
         _dispatcher = dispatcher;
         _logger = logger;
+        _actions = new ActionReporter(_logger, (severity, title, message) => _owner.ShowMessage(severity, title, message));
         _repository = workspace.Repository;
 
         Labels.CollectionChanged += OnChipsChanged;
@@ -663,31 +665,9 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
 
     // ----- plumbing -----------------------------------------------------------------------------
 
-    private async Task RunAsync(string action, Func<Task> work)
-    {
-        try
-        {
-            await work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private Task RunAsync(string action, Func<Task> work) => _actions.RunAsync(action, work);
 
-    private void Run(string action, Action work)
-    {
-        try
-        {
-            work();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "{Action} failed", action);
-            _owner.ShowMessage(InfoBarSeverity.Error, $"{action} failed", ex.Message);
-        }
-    }
+    private void Run(string action, Action work) => _actions.Run(action, work);
 
     public void Dispose()
     {

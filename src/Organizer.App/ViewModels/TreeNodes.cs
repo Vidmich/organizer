@@ -53,16 +53,37 @@ public static class TreeOrder
         };
     };
 
-    /// <summary>Inserts <paramref name="node"/> after every sibling that sorts before or equal to it.</summary>
+    /// <summary>
+    /// Inserts <paramref name="node"/> after every sibling that sorts before or equal to it. The
+    /// siblings are kept in <paramref name="order"/>, so this appends when the node sorts last (the
+    /// usual case while a list's nodes are built in order) and finds the place by binary search
+    /// otherwise; a linear scan made rebuilding a list of thousands of items quadratic.
+    /// </summary>
     public static void Insert(ObservableCollection<TreeNodeViewModel> siblings, TreeNodeViewModel node, Comparison<TreeNodeViewModel> order)
     {
-        int index = 0;
-        while (index < siblings.Count && order(siblings[index], node) <= 0)
+        int count = siblings.Count;
+        if (count == 0 || order(siblings[count - 1], node) <= 0)
         {
-            index++;
+            siblings.Add(node);
+            return;
         }
 
-        siblings.Insert(index, node);
+        int lo = 0;
+        int hi = count - 1; // siblings[hi] sorts after the node
+        while (lo < hi)
+        {
+            int mid = (lo + hi) / 2;
+            if (order(siblings[mid], node) <= 0)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        siblings.Insert(lo, node);
     }
 }
 
@@ -182,11 +203,31 @@ public sealed class ListNodeVm : TreeNodeViewModel
     /// broken parent link counts as top level (see <see cref="ItemTree.ParentOf"/>). Archived items
     /// get no node. Containers keep the state the user gave them; new ones (and milestones whose
     /// done state changed) start with their default (see <see cref="TreeExpansion"/>).
+    /// <para>
+    /// The nodes of items (by id) and folders (by instance) that are still there are kept and
+    /// refreshed, and each children collection only changes where membership or order differ:
+    /// re-creating every node made the visible TreeView redo all of its work for a list of thousands
+    /// of items whenever a batch of files changed on disk.
+    /// </para>
     /// </summary>
     public void Rebuild()
     {
         TreeExpansion state = TreeExpansion.Of(Containers);
-        Children.Clear();
+        var oldFolders = new Dictionary<NoteFolder, FolderNodeVm>(ReferenceEqualityComparer.Instance);
+        foreach (FolderNodeVm folderNode in Folders)
+        {
+            oldFolders.TryAdd(folderNode.Model, folderNode);
+        }
+
+        var oldItems = new Dictionary<int, ItemNodeVm>();
+        foreach (ItemNodeVm itemNode in Items)
+        {
+            oldItems.TryAdd(itemNode.Model.Id, itemNode);
+        }
+
+        // The children each container should have, built from the model (containers in parent-first order).
+        var desired = new Dictionary<TreeNodeViewModel, List<TreeNodeViewModel>>(ReferenceEqualityComparer.Instance) { [this] = [] };
+        var folderNodes = new Dictionary<NoteFolder, FolderNodeVm>(ReferenceEqualityComparer.Instance);
         foreach (NoteFolder folder in Model.Folders)
         {
             AddFolder(this, folder);
@@ -198,21 +239,78 @@ public sealed class ListNodeVm : TreeNodeViewModel
         foreach (Item item in ordered.OrderBy(hierarchy.DepthOf)) // parents before their children; stable within a depth
         {
             TreeNodeViewModel parent = item.Folder is { } folder
-                ? FindFolder(folder) ?? (TreeNodeViewModel)this
+                ? (folderNodes.TryGetValue(folder, out FolderNodeVm? folderNode) ? folderNode : this)
                 : hierarchy.ParentOf(item) is { } p && nodes.TryGetValue(p.Id, out ItemNodeVm? parentNode) ? parentNode : this;
-            var node = new ItemNodeVm(Owner, this, parent, item);
-            node.IsExpanded = state.For(node);
-            TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
+            ItemNodeVm node;
+            if (oldItems.Remove(item.Id, out ItemNodeVm? reused))
+            {
+                node = reused;
+                node.Parent = parent;
+                if (!ReferenceEquals(node.Model, item))
+                {
+                    node.Model = item; // refreshes
+                }
+                else
+                {
+                    node.Refresh();
+                }
+            }
+            else
+            {
+                node = new ItemNodeVm(Owner, this, parent, item);
+                node.IsExpanded = state.For(node);
+            }
+
+            desired[parent].Add(node);
+            desired[node] = [];
             nodes[item.Id] = node;
+        }
+
+        if (Children.OfType<NewItemNodeVm>().FirstOrDefault() is { } placeholder)
+        {
+            desired[this].Add(placeholder); // kept or removed by Refresh (SyncPlaceholder) below
+        }
+
+        // Take every node out of the place it leaves before putting it anywhere, so no node is ever
+        // in two collections; then bring each collection in order (moves as remove + insert: the
+        // TreeView ignores a move).
+        var stay = new Dictionary<TreeNodeViewModel, HashSet<TreeNodeViewModel>>(ReferenceEqualityComparer.Instance);
+        foreach ((TreeNodeViewModel container, List<TreeNodeViewModel> children) in desired)
+        {
+            children.Sort(Comparer<TreeNodeViewModel>.Create(TreeOrder.Items));
+            stay[container] = new HashSet<TreeNodeViewModel>(children, ReferenceEqualityComparer.Instance);
+        }
+
+        foreach (TreeNodeViewModel container in desired.Keys)
+        {
+            CollectionSync.RemoveMissing(container.Children, stay[container]);
+        }
+
+        foreach ((TreeNodeViewModel container, List<TreeNodeViewModel> children) in desired)
+        {
+            CollectionSync.Reconcile(container.Children, children, useMove: false);
         }
 
         Refresh();
 
         void AddFolder(TreeNodeViewModel parent, NoteFolder folder)
         {
-            var node = new FolderNodeVm(Owner, this, parent, folder);
-            node.IsExpanded = state.For(node);
-            TreeOrder.Insert(parent.Children, node, TreeOrder.Items);
+            FolderNodeVm node;
+            if (oldFolders.Remove(folder, out FolderNodeVm? reused))
+            {
+                node = reused;
+                node.Parent = parent;
+                node.Refresh();
+            }
+            else
+            {
+                node = new FolderNodeVm(Owner, this, parent, folder);
+                node.IsExpanded = state.For(node);
+            }
+
+            desired[parent].Add(node);
+            desired[node] = [];
+            folderNodes[folder] = node;
             foreach (NoteFolder child in folder.Folders)
             {
                 AddFolder(node, child);

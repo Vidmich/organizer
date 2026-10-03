@@ -1,4 +1,4 @@
-﻿namespace Organizer.Core.Model;
+namespace Organizer.Core.Model;
 
 /// <summary>
 /// The done state of a milestone follows its tasks: a milestone that has tasks is done exactly

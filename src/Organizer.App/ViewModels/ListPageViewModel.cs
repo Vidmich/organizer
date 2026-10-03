@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
@@ -61,6 +61,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     private readonly ISettingsService _settings;
     private readonly IUiDispatcher _dispatcher;
     private readonly ILogger<ListPageViewModel> _logger;
+    private readonly ActionReporter _actions;
     private readonly IOrganizerRepository? _repository;
     private readonly Dictionary<Item, ItemRowVm> _rows = new(ReferenceEqualityComparer.Instance);
     private readonly TaskGroupHeaderVm _unscheduled = new();
@@ -90,6 +91,7 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
         _settings = settings;
         _dispatcher = dispatcher;
         _logger = logger;
+        _actions = new ActionReporter(_logger, (severity, title, message) => _owner.ShowMessage(severity, title, message), () => $"list '{List}'");
         _repository = workspace.Repository;
 
         Type = List.Type;

@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
@@ -156,11 +156,6 @@ public sealed partial class FileOrganizerStore
 
     private static void SortFolders(IList<NoteFolder> level)
     {
-        var sorted = level.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        level.Clear();
-        foreach (NoteFolder f in sorted)
-        {
-            level.Add(f);
-        }
+        level.ReplaceAll(level.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
     }
 }
