@@ -21,7 +21,10 @@ public sealed partial class MainViewModel
     {
         IOrganizerRepository repo = RequireRepository();
         string? name = await _dialogs.PromptAsync("New project", "Name", primaryText: "Create", validate: text =>
-            ValidateName(text, folder => repo.FindProject(folder) is null ? null : $"A project named '{folder}' already exists."));
+            ValidateName(text, folder =>
+                repo.FindProject(folder) is not null ? $"A project named '{folder}' already exists."
+                : repo.ArchivedProjects.Any(p => p.Name.Equals(folder, StringComparison.OrdinalIgnoreCase)) ? $"An archived project named '{folder}' already exists; unarchive it instead."
+                : null));
         if (name is null)
         {
             return;

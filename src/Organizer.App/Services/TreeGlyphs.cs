@@ -20,6 +20,7 @@ public static class TreeGlyphs
     public const string NewItem = "\uE710";        // Add (placeholder under an empty list)
     public const string Settings = "\uE713";       // Setting
     public const string Home = "\uE80F";           // Home
+    public const string Archive = "\uE7B8";        // Package ("Archived Projects" and its page)
 
     public static string ForList(ListType type) => type switch
     {

@@ -39,10 +39,14 @@ public sealed partial class MainViewModel
                     Nodes.Add(node);
                 }
 
+                _archive = new ArchivedProjectsNodeVm(this);
+                _archive.Rebuild(_repository.ArchivedProjects);
+                Nodes.Add(_archive);
                 ApplyExpansion(expansion);
             }
             else
             {
+                _archive = null;
                 SelectedNode = null;
             }
 
@@ -92,6 +96,11 @@ public sealed partial class MainViewModel
     /// <summary>Sets every project, list, milestone and folder node to what <paramref name="expansion"/> says (its default when nothing was recorded).</summary>
     private void ApplyExpansion(TreeExpansion expansion)
     {
+        if (_archive is not null)
+        {
+            Expand(_archive);
+        }
+
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
         {
             Expand(project);
@@ -465,6 +474,30 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>Brings "Archived Projects" in step with the repository, keeping a selection on a project that is still archived.</summary>
+    private void RebuildArchive()
+    {
+        if (_archive is null || _repository is null)
+        {
+            return;
+        }
+
+        TreeNodeViewModel? selected = SelectedNode;
+        _suppressNavigation = true;
+        try
+        {
+            _archive.Rebuild(_repository.ArchivedProjects);
+            if (selected is ArchivedProjectNodeVm && _archive.Children.Contains(selected))
+            {
+                SelectNode(selected); // the TreeView may have dropped it while the siblings changed
+            }
+        }
+        finally
+        {
+            _suppressNavigation = false;
+        }
+    }
+
     private ProjectNodeVm? FindProjectNode(Project project) =>
         Nodes.OfType<ProjectNodeVm>().FirstOrDefault(n => ReferenceEquals(n.Model, project))
         ?? Nodes.OfType<ProjectNodeVm>().FirstOrDefault(n => n.Model.Name.Equals(project.Name, StringComparison.OrdinalIgnoreCase));
@@ -477,6 +510,16 @@ public sealed partial class MainViewModel
         if (string.IsNullOrWhiteSpace(path))
         {
             return null;
+        }
+
+        if (path.Equals(ArchivedProjectsNodeVm.NodePath, StringComparison.Ordinal))
+        {
+            return _archive;
+        }
+
+        if (path.StartsWith(ArchivedProjectsNodeVm.NodePath + "/", StringComparison.Ordinal))
+        {
+            return _archive?.Find(path[(ArchivedProjectsNodeVm.NodePath.Length + 1)..]);
         }
 
         string[] parts = path.Split('/', 3);
@@ -636,6 +679,10 @@ public sealed partial class MainViewModel
 
             case ChangeKind.ProjectRemoved:
                 RemoveNode(FindProjectNode(e.Project!));
+                break;
+
+            case ChangeKind.ArchivedProjectsChanged:
+                RebuildArchive();
                 break;
 
             case ChangeKind.ListAdded:
@@ -811,7 +858,7 @@ public sealed partial class MainViewModel
 
     private void UpdateStatus()
     {
-        int projects = Nodes.Count;
+        int projects = Nodes.OfType<ProjectNodeVm>().Count();
         int lists = 0;
         int items = 0;
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())

@@ -54,12 +54,14 @@ public sealed class FileOrganizerStoreTests : IDisposable
         _tmp.WriteFile("Alpha/Bugs/0003-plain.md", "# Plain heading\n\nno front matter\n");
         _tmp.WriteFile("Alpha/Notes/0001-n.md", "---\nid: 1\ntitle: N\n---\n");
         _tmp.WriteFile(".git/HEAD", "ref: refs/heads/main\n");
+        _tmp.WriteProject("Zeta");
         _tmp.WriteFile("Zeta/.hidden/x.md", "");
         Directory.CreateDirectory(_tmp.Sub("Zeta", "Empty"));
+        _tmp.WriteFile("Stray/Notes/0001-n.md", "---\nid: 1\ntitle: N\n---\n");
 
         var projects = await _store.LoadAllAsync();
 
-        projects.Select(p => p.Name).Should().Equal(Project.DefaultName, "Alpha", "Zeta");
+        projects.Select(p => p.Name).Should().Equal([Project.DefaultName, "Alpha", "Zeta"], "a folder without _project.md is no project");
         var alpha = projects[1];
         alpha.IsDefault.Should().BeFalse();
         alpha.Description.Should().Be("Alpha project.\n");
@@ -87,6 +89,7 @@ public sealed class FileOrganizerStoreTests : IDisposable
     {
         var logger = new CapturingLogger<FileOrganizerStore>();
         var store = _tmp.NewStore(_time, logger);
+        _tmp.WriteProject("P");
         _tmp.WriteFile("P/Notes/0001-good.md", "---\nid: 1\ntitle: Good\n---\n");
         _tmp.WriteFile("P/Notes/0002-bad.md", "---\ntitle: [unclosed\n---\n");
 
@@ -481,6 +484,7 @@ public sealed class FileOrganizerStoreTests : IDisposable
     [Fact]
     public async Task CreateItem_infers_next_id_from_files_when_list_metadata_is_missing()
     {
+        _tmp.WriteProject("P");
         _tmp.WriteFile("P/Tasks/0007-existing.md", "---\nid: 7\ntitle: Existing\n---\n");
         var project = (await _store.LoadAllAsync()).Single(p => p.Name == "P");
         var list = project.Lists.Single();

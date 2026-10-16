@@ -27,6 +27,8 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     public Project? DefaultProject => Projects.FirstOrDefault(p => p.IsDefault);
 
+    public IReadOnlyList<ArchivedProject> ArchivedProjects => Store.ArchivedProjects;
+
     public bool IsLoaded { get; private set; }
 
     public event EventHandler<RepositoryChangedEventArgs>? Changed;
@@ -77,9 +79,16 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     public async Task<Project> CreateProjectAsync(string name, CancellationToken ct = default)
     {
-        var project = await Locked(() => Store.CreateProjectAsync(name, ct), ct).ConfigureAwait(false);
+        var derived = new List<RepositoryChangedEventArgs>();
+        var project = await Locked(async () =>
+        {
+            var created = await Store.CreateProjectAsync(name, ct).ConfigureAwait(false);
+            await ReconcileMilestonesAsync(created.Lists, derived, ct).ConfigureAwait(false); // an existing folder may hold lists
+            return created;
+        }, ct).ConfigureAwait(false);
         Volatile.Write(ref _projects, Sorted([.. _projects, project]));
         Raise(new RepositoryChangedEventArgs(ChangeKind.ProjectAdded, project));
+        RaiseAll(derived);
         return project;
     }
 
@@ -103,6 +112,37 @@ public sealed class OrganizerRepository : IOrganizerRepository
         await Locked(() => Store.DeleteProjectAsync(project, ct), ct).ConfigureAwait(false);
         Volatile.Write(ref _projects, _projects.Where(p => !ReferenceEquals(p, project)).ToArray());
         Raise(new RepositoryChangedEventArgs(ChangeKind.ProjectRemoved, project));
+    }
+
+    public async Task<ArchivedProject> ArchiveProjectAsync(Project project, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var archived = await Locked(async () =>
+        {
+            var result = await Store.ArchiveProjectAsync(project, ct).ConfigureAwait(false);
+            Volatile.Write(ref _projects, _projects.Where(p => !ReferenceEquals(p, project)).ToArray());
+            return result;
+        }, ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ProjectRemoved, project));
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ArchivedProjectsChanged, project));
+        return archived;
+    }
+
+    public async Task<Project> UnarchiveProjectAsync(ArchivedProject project, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var derived = new List<RepositoryChangedEventArgs>();
+        var loaded = await Locked(async () =>
+        {
+            var result = await Store.UnarchiveProjectAsync(project, ct).ConfigureAwait(false);
+            Volatile.Write(ref _projects, Sorted([.. _projects, result]));
+            await ReconcileMilestonesAsync(result.Lists, derived, ct).ConfigureAwait(false);
+            return result;
+        }, ct).ConfigureAwait(false);
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ProjectAdded, loaded));
+        Raise(new RepositoryChangedEventArgs(ChangeKind.ArchivedProjectsChanged, loaded));
+        RaiseAll(derived);
+        return loaded;
     }
 
     // ---------------------------------------------------------------- lists
@@ -434,6 +474,11 @@ public sealed class OrganizerRepository : IOrganizerRepository
             var project = repo.FindProjectByPath(projectPath);
             if (project is null)
             {
+                if (!repo.Store.IsActiveProject(projectPath))
+                {
+                    return; // a folder that is no project (see ProjectRegistry), or an archived project
+                }
+
                 var added = await repo.Store.LoadProjectAsync(projectPath, ct).ConfigureAwait(false);
                 if (added is not null)
                 {
@@ -461,6 +506,7 @@ public sealed class OrganizerRepository : IOrganizerRepository
                 return;
             }
 
+            await repo.Store.ForgetProjectAsync(project, ct).ConfigureAwait(false);
             Volatile.Write(ref repo._projects, repo._projects.Where(p => !ReferenceEquals(p, project)).ToArray());
             Add(ChangeKind.ProjectRemoved, project);
         }

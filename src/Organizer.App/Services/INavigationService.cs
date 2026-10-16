@@ -21,6 +21,16 @@ public interface INavigationGuard
 /// </summary>
 public sealed record ItemDraft(ItemList List, Item Template);
 
+/// <summary>Marker for <see cref="INavigationService.CurrentTarget"/> while the list of archived projects is shown.</summary>
+public sealed class ArchivedProjectsTarget
+{
+    public static ArchivedProjectsTarget Instance { get; } = new();
+
+    private ArchivedProjectsTarget()
+    {
+    }
+}
+
 /// <summary>Drives the content frame on the right of the tree.</summary>
 public interface INavigationService
 {
@@ -39,6 +49,12 @@ public interface INavigationService
 
     /// <summary>Opens the item editor for a not-yet-created item (see <see cref="ItemDraft"/>).</summary>
     void NavigateToDraft(ItemDraft draft);
+
+    /// <summary>Shows the archived projects with their archive times and Unarchive buttons.</summary>
+    void NavigateToArchivedProjects();
+
+    /// <summary>Shows one archived project: its name, when it was archived and an Unarchive button.</summary>
+    void NavigateToArchivedProject(ArchivedProject project);
 
     void NavigateToSettings();
 

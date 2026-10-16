@@ -107,40 +107,55 @@
                     TextTrimming="CharacterEllipsis" />
                 <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind ViewModel.SummaryText, Mode=OneWay}" />
             </StackPanel>
-            <DropDownButton Grid.Column="1" VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <FontIcon FontSize="14" Glyph="&#xE710;" />
-                    <TextBlock Text="New list" />
-                </StackPanel>
-                <DropDownButton.Flyout>
-                    <MenuFlyout Placement="BottomEdgeAlignedRight">
-                        <MenuFlyoutItem
-                            Command="{x:Bind ViewModel.NewListCommand}"
-                            CommandParameter="Issues"
-                            Text="Issues">
-                            <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE7BA;" />
-                            </MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem
-                            Command="{x:Bind ViewModel.NewListCommand}"
-                            CommandParameter="Tasks"
-                            Text="Tasks / Milestones">
-                            <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE73A;" />
-                            </MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                        <MenuFlyoutItem
-                            Command="{x:Bind ViewModel.NewListCommand}"
-                            CommandParameter="Notes"
-                            Text="Notes">
-                            <MenuFlyoutItem.Icon>
-                                <FontIcon Glyph="&#xE70B;" />
-                            </MenuFlyoutItem.Icon>
-                        </MenuFlyoutItem>
-                    </MenuFlyout>
-                </DropDownButton.Flyout>
-            </DropDownButton>
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    Command="{x:Bind ViewModel.ArchiveCommand}"
+                    ToolTipService.ToolTip="Put the project away: not loaded at startup, hidden from the tree, the search and MCP until it is unarchived"
+                    Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.CanArchive)}">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE7B8;" />
+                        <TextBlock Text="Archive" />
+                    </StackPanel>
+                </Button>
+                <DropDownButton VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon FontSize="14" Glyph="&#xE710;" />
+                        <TextBlock Text="New list" />
+                    </StackPanel>
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.NewListCommand}"
+                                CommandParameter="Issues"
+                                Text="Issues">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE7BA;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.NewListCommand}"
+                                CommandParameter="Tasks"
+                                Text="Tasks / Milestones">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE73A;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.NewListCommand}"
+                                CommandParameter="Notes"
+                                Text="Notes">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE70B;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+            </StackPanel>
         </Grid>
 
         <!--  Search in this project: the global search syntax with the project fixed  -->

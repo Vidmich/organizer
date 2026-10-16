@@ -276,6 +276,8 @@ public sealed partial class MainViewModel : ObservableObject
         FolderNodeVm folder => folder.Model,
         ItemNodeVm item => item.Model,
         NewItemNodeVm placeholder => placeholder.List.Model, // selecting "+ New note" shows its list
+        ArchivedProjectsNodeVm => ArchivedProjectsTarget.Instance,
+        ArchivedProjectNodeVm archived => archived.Model,
         _ => null,
     };
 
@@ -410,6 +412,12 @@ public sealed partial class MainViewModel : ObservableObject
             case FolderNodeVm folder:
                 _navigation.NavigateToFolder(folder.Model);
                 break;
+            case ArchivedProjectsNodeVm:
+                _navigation.NavigateToArchivedProjects();
+                break;
+            case ArchivedProjectNodeVm archived:
+                _navigation.NavigateToArchivedProject(archived.Model);
+                break;
             default:
                 _navigation.NavigateHome();
                 break;
@@ -484,6 +492,11 @@ public sealed partial class MainViewModel : ObservableObject
     private TreeExpansion CurrentExpansion()
     {
         var state = new TreeExpansion();
+        if (_archive is not null)
+        {
+            state.Record(_archive);
+        }
+
         foreach (ProjectNodeVm project in Nodes.OfType<ProjectNodeVm>())
         {
             state.Record(project);

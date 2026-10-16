@@ -75,6 +75,7 @@ public sealed class UnquotedValueTests : IDisposable
     [Fact]
     public async Task The_store_loads_such_an_item_warns_once_and_saves_it_quoted()
     {
+        _tmp.WriteProject("P");
         _tmp.WriteFile("P/Tasks/_list.md", "---\ntype: tasks\nnextId: 2\n---\n");
         _tmp.WriteFile("P/Tasks/0001-terrain.md", "---\nid: 1\ntitle: T01 - Terrain: the design\ndone: false\n---\n\nBody.\n");
         var logger = new CapturingLogger<FileOrganizerStore>();

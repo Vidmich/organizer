@@ -133,6 +133,22 @@ public class UpdateAndValidationTests : IClassFixture<ToolsFixture>
     }
 
     [Fact]
+    public async Task Archived_projects_are_hidden_from_the_tools()
+    {
+        string project = await NewProject("archived");
+        await Call("create_issue", new { project, list = "Bugs", title = "Quokka sighting" });
+        (await Call("search", new { query = "quokka" })).EnumerateArray().Should().ContainSingle();
+
+        await _f.Server.Repository.ArchiveProjectAsync(_f.Server.Repository.FindProject(project)!);
+
+        (await Call("list_projects")).EnumerateArray().Select(p => p.GetProperty("name").GetString()).Should().NotContain(project);
+        (await Call("search", new { query = "quokka" })).EnumerateArray().Should().BeEmpty();
+        (await CallForError("get_project", new { project })).Should().Contain("not found");
+        (await CallForError("create_issue", new { project, list = "Bugs", title = "Another" })).Should().Contain("not found");
+        (await CallForError("create_project", new { name = project })).Should().Contain("archived");
+    }
+
+    [Fact]
     public async Task Parallel_calls_that_read_and_write_one_list_all_succeed()
     {
         // Agents call tools in parallel; reads used to fail now and then with "collection was modified".

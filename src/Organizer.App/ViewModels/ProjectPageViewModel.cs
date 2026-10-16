@@ -55,6 +55,9 @@ public sealed partial class ProjectPageViewModel : ObservableObject, IDisposable
 
     public string Glyph { get; }
 
+    /// <summary>The Archive button: every project but the default one.</summary>
+    public bool CanArchive => !Project.IsDefault;
+
     // ----- project information ------------------------------------------------------------------
 
     [ObservableProperty]
@@ -227,6 +230,10 @@ public sealed partial class ProjectPageViewModel : ObservableObject, IDisposable
             _owner.ShowList(list.Model);
         }
     }
+
+    /// <summary>Puts the project away (after asking); see <see cref="MainViewModel.ArchiveProjectAsync"/>.</summary>
+    [RelayCommand]
+    private Task Archive() => _owner.ArchiveProjectAsync(Project);
 
     /// <summary>"New list ▸ Issues / Tasks / Notes"; the parameter is the <see cref="ListType"/> name.</summary>
     [RelayCommand]

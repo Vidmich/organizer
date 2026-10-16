@@ -8,6 +8,7 @@ synced with any tool. The app watches the folder and picks up outside changes wh
 
 ```
 <data folder>/
+  .organizer.json             the list of projects, which of them are archived (and since when)
   No project/                 default project, always present
     _project.md               optional: description, created
     Issues/
@@ -30,7 +31,15 @@ synced with any tool. The app watches the folder and picks up outside changes wh
     ...
 ```
 
-- A **project** is a folder directly under the data folder; the folder name is the project name.
+- A **project** is a folder directly under the data folder that `.organizer.json` names; the folder name is
+  the project name. A folder copied in by hand is ignored until a project of that name is created in the app,
+  which then takes the folder over with what it holds (and gives it a `_project.md`).
+- `.organizer.json` lists the projects, active or **archived** (with `archivedAt`). A start loads only the
+  active ones; archived projects are listed under "Archived Projects" at the bottom of the tree without being
+  read, and are hidden from the search and the MCP server until they are unarchived. Their folders stay where
+  they are. When the file is missing it is rebuilt from the folders that hold a `_project.md` (all active); an
+  unreadable one is kept as `.organizer.json.bak` and rebuilt the same way. Projects whose folder is gone are
+  dropped from it. The default project cannot be archived.
 - A **list** is a folder inside a project. Its `_list.md` says which kind it is (`issues`, `tasks` or `notes`)
   and holds the next item id. A project may have several lists of the same kind. Without `_list.md` the kind
   is inferred from the folder name (`Issues`, `Tasks`, `Notes`; anything else is notes).

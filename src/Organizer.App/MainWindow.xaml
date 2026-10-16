@@ -85,6 +85,16 @@
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
                             </MenuFlyoutSubItem>
+                            <!--  Archived projects  -->
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.UnarchiveCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Unarchive"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(IsArchivedProject)}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE7A7;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <!--  Lists, folders and the "+ New item" row  -->
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.NewItemCommand}"
@@ -116,14 +126,14 @@
                                     <FontIcon Glyph="&#xE8F4;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
-                            <MenuFlyoutSeparator Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsNewItem)}" />
+                            <MenuFlyoutSeparator Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasEditActions)}" />
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.RenameCommand}"
                                 CommandParameter="{x:Bind}"
                                 IsEnabled="{x:Bind CanRename}"
                                 KeyboardAcceleratorTextOverride="F2"
                                 Text="Rename"
-                                Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsNewItem)}">
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasEditActions)}">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE8AC;" />
                                 </MenuFlyoutItem.Icon>
@@ -134,9 +144,19 @@
                                 IsEnabled="{x:Bind CanDelete}"
                                 KeyboardAcceleratorTextOverride="Del"
                                 Text="Delete"
-                                Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsNewItem)}">
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasEditActions)}">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE74D;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <!--  Projects other than the default one  -->
+                            <MenuFlyoutItem
+                                Command="{x:Bind Owner.ArchiveProjectCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Archive project"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(CanArchive)}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE7B8;" />
                                 </MenuFlyoutItem.Icon>
                             </MenuFlyoutItem>
                             <!--  Items: filled when the menu opens (NodeMenu_Opening)  -->
@@ -148,7 +168,7 @@
                                     <FontIcon Glyph="&#xE8DE;" />
                                 </MenuFlyoutSubItem.Icon>
                             </MenuFlyoutSubItem>
-                            <MenuFlyoutSeparator Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsNewItem)}" />
+                            <MenuFlyoutSeparator Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasEditActions)}" />
                             <MenuFlyoutItem
                                 Command="{x:Bind Owner.CopyLinkCommand}"
                                 CommandParameter="{x:Bind}"
@@ -171,7 +191,7 @@
                                 Command="{x:Bind Owner.OpenFolderCommand}"
                                 CommandParameter="{x:Bind}"
                                 Text="{x:Bind ExplorerText}"
-                                Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsNewItem)}">
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(CanOpenFolder)}">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE838;" />
                                 </MenuFlyoutItem.Icon>

@@ -12,6 +12,7 @@ public sealed class UnreadableFilesTests : IDisposable
 
     public UnreadableFilesTests()
     {
+        _tmp.WriteProject("Work");
         _tmp.WriteFile("Work/Issues/_list.md", "---\ntype: issues\nnextId: 2\n---\n");
         // With its times written down (as the app writes them), restoring the same text is no change to the item.
         _tmp.WriteFile("Work/Issues/0001-fine.md", "---\nid: 1\ntitle: Fine\nstatus: open\ncreated: 2026-01-01T00:00:00+00:00\nupdated: 2026-01-01T00:00:00+00:00\n---\n");

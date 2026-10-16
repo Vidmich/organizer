@@ -57,7 +57,9 @@ public sealed class NavigationService : INavigationService
     }
 
     public bool IsCurrent(object? target) =>
-        target is not null && (ReferenceEquals(CurrentTarget, target) || (_frame?.Content is INavigationGuard page && page.IsShowing(target)));
+        target is not null && (ReferenceEquals(CurrentTarget, target)
+            || (target is ArchivedProject && Equals(CurrentTarget, target)) // a value: the same project archived at the same time
+            || (_frame?.Content is INavigationGuard page && page.IsShowing(target)));
 
     public async Task<bool> ConfirmLeaveAsync()
     {
@@ -72,6 +74,14 @@ public sealed class NavigationService : INavigationService
     public bool HasUnsavedChanges => _frame?.Content is INavigationGuard guard && guard.HasUnsavedChanges;
 
     public void NavigateToSettings() => Navigate(typeof(SettingsPage), null, SettingsTarget.Instance);
+
+    public void NavigateToArchivedProjects() => Navigate(typeof(ArchivedProjectsPage), ArchivedProjectsTarget.Instance, ArchivedProjectsTarget.Instance);
+
+    public void NavigateToArchivedProject(ArchivedProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        Navigate(typeof(ArchivedProjectsPage), project, project);
+    }
 
     public void NavigateToSearch(string query)
     {
@@ -104,6 +114,12 @@ public sealed class NavigationService : INavigationService
                     break;
                 case SettingsTarget:
                     NavigateToSettings();
+                    break;
+                case ArchivedProjectsTarget:
+                    NavigateToArchivedProjects();
+                    break;
+                case ArchivedProject archived:
+                    NavigateToArchivedProject(archived);
                     break;
                 case SearchTarget search:
                     NavigateToSearch(search.Query);

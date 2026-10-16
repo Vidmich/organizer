@@ -26,6 +26,12 @@ public sealed class TempDataFolder : IDisposable
         File.WriteAllText(full, content);
     }
 
+    /// <summary>
+    /// Makes <paramref name="name"/> a project folder: one with a <c>_project.md</c>, which the
+    /// registry (<see cref="ProjectRegistry"/>) takes in when it is built from the folders.
+    /// </summary>
+    public void WriteProject(string name) => WriteFile($"{name}/_project.md", "---\ncreated: 2026-01-01T00:00:00+00:00\n---\n");
+
     public string ReadFile(string relativePath) => File.ReadAllText(System.IO.Path.Combine(Path, relativePath));
 
     public void Dispose()

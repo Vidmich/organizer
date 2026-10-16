@@ -20,6 +20,7 @@ public sealed class OrganizerRepositoryTests : IDisposable
     [Fact]
     public async Task Load_populates_projects_and_raises_reset()
     {
+        _tmp.WriteProject("Zed");
         _tmp.WriteFile("Zed/Notes/0001-n.md", "---\nid: 1\ntitle: n\n---\n");
         _repo.IsLoaded.Should().BeFalse();
         _repo.Projects.Should().BeEmpty();

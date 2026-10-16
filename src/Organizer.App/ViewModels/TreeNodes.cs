@@ -9,12 +9,21 @@ namespace Organizer.App.ViewModels;
 /// <summary>Ordering shared by the tree and the repository: default project first, then by name; lists by order; items by order then id.</summary>
 public static class TreeOrder
 {
+    /// <summary>The top level: the default project, the other projects by name, then "Archived Projects".</summary>
     public static readonly Comparison<TreeNodeViewModel> Projects = (a, b) =>
     {
-        var x = (ProjectNodeVm)a;
-        var y = (ProjectNodeVm)b;
-        int byDefault = y.Model.IsDefault.CompareTo(x.Model.IsDefault);
-        return byDefault != 0 ? byDefault : string.Compare(x.Model.Name, y.Model.Name, StringComparison.CurrentCultureIgnoreCase);
+        switch (a, b)
+        {
+            case (ProjectNodeVm x, ProjectNodeVm y):
+                int byDefault = y.Model.IsDefault.CompareTo(x.Model.IsDefault);
+                return byDefault != 0 ? byDefault : string.Compare(x.Model.Name, y.Model.Name, StringComparison.CurrentCultureIgnoreCase);
+            case (ProjectNodeVm, _):
+                return -1;
+            case (_, ProjectNodeVm):
+                return 1;
+            default:
+                return 0;
+        }
     };
 
     public static readonly Comparison<TreeNodeViewModel> Lists = (a, b) =>
@@ -109,6 +118,8 @@ public sealed partial class ProjectNodeVm : TreeNodeViewModel
     public override bool CanRename => !Model.IsDefault;
 
     public override bool CanDelete => !Model.IsDefault;
+
+    public override bool CanArchive => !Model.IsDefault;
 
     public override ICommand? CreateListCommand => NewListCommand;
 

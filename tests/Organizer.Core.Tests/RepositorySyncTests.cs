@@ -161,17 +161,15 @@ public sealed class RepositorySyncTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Item_in_an_unknown_project_loads_the_project()
+    public async Task Item_in_a_folder_that_is_no_project_is_ignored()
     {
+        _tmp.WriteProject("Side");
         _tmp.WriteFile("Side/Tasks/0001-t.md", "---\nid: 1\ntitle: T\n---\n");
 
         await Sync("Side/Tasks/0001-t.md");
 
-        var e = _events.Should().ContainSingle().Subject;
-        e.Kind.Should().Be(ChangeKind.ProjectAdded);
-        e.Project!.Name.Should().Be("Side");
-        _repo.Projects.Should().Contain(e.Project);
-        _repo.Projects.Select(p => p.Name).Should().Equal(Project.DefaultName, "Side", "Work");
+        _events.Should().BeEmpty("only the folders named in the list of projects are projects");
+        _repo.Projects.Select(p => p.Name).Should().Equal(Project.DefaultName, "Work");
     }
 
     // ---------------------------------------------------------------- lists
@@ -353,15 +351,20 @@ public sealed class RepositorySyncTests : IAsyncLifetime
     // ---------------------------------------------------------------- projects
 
     [Fact]
-    public async Task New_project_folder_is_added_sorted()
+    public async Task A_folder_made_by_hand_is_no_project_until_one_of_its_name_is_created()
     {
-        Directory.CreateDirectory(_tmp.Sub("Alpha"));
+        _tmp.WriteFile("Alpha/Ideas/0003-idea.md", "---\nid: 3\ntitle: Idea\n---\n");
 
         await Sync("Alpha");
 
-        _events.Should().ContainSingle().Which.Kind.Should().Be(ChangeKind.ProjectAdded);
+        _events.Should().BeEmpty();
+        _repo.Projects.Select(p => p.Name).Should().Equal(Project.DefaultName, "Work");
+
+        var alpha = await _repo.CreateProjectAsync("Alpha");
+
         _repo.Projects.Select(p => p.Name).Should().Equal(Project.DefaultName, "Alpha", "Work");
-        _repo.FindProject("Alpha")!.Lists.Should().BeEmpty();
+        alpha.Lists.Should().ContainSingle().Which.Items.Should().ContainSingle().Which.Title.Should().Be("Idea");
+        File.Exists(_tmp.Sub("Alpha", Project.MetadataFileName)).Should().BeTrue("the adopted folder gets its metadata");
     }
 
     [Fact]

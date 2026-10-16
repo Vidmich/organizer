@@ -320,14 +320,16 @@ public sealed class DataFolderWatcherIntegrationTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Creating_a_folder_in_explorer_adds_a_project()
+    public async Task Creating_a_folder_in_explorer_adds_no_project()
     {
         Directory.CreateDirectory(_tmp.Sub("NewProj"));
+        _tmp.WriteFile("NewProj/_project.md", "---\ncreated: 2026-01-01T00:00:00+00:00\n---\n");
 
-        var e = await WaitForAsync(ChangeKind.ProjectAdded);
+        await Task.Delay(_watcher.Debounce * 3);
+        await _watcher.FlushAsync();
 
-        e.Project!.Name.Should().Be("NewProj");
-        _repo.Projects.Should().Contain(e.Project);
+        _events.Should().BeEmpty("a folder that is not in the list of projects is ignored");
+        _repo.FindProject("NewProj").Should().BeNull();
     }
 
     [Fact]

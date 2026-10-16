@@ -44,6 +44,12 @@ public enum ChangeKind
     /// its item already holds.
     /// </summary>
     UnreadableFilesChanged,
+    /// <summary>
+    /// <see cref="IOrganizerRepository.ArchivedProjects"/> changed: <see cref="RepositoryChangedEventArgs.Project"/>
+    /// was archived (it follows its <see cref="ProjectRemoved"/>) or unarchived (it follows its
+    /// <see cref="ProjectAdded"/>, with the loaded instance).
+    /// </summary>
+    ArchivedProjectsChanged,
 }
 
 public sealed class RepositoryChangedEventArgs : EventArgs
@@ -116,6 +122,12 @@ public interface IOrganizerRepository
     /// <summary>The built-in "No project"; null before <see cref="LoadAsync"/>.</summary>
     Project? DefaultProject { get; }
 
+    /// <summary>
+    /// The archived projects, most recently archived first: listed, not loaded, and not part of
+    /// <see cref="Projects"/> (so neither the search nor the MCP server sees them).
+    /// </summary>
+    IReadOnlyList<ArchivedProject> ArchivedProjects { get; }
+
     bool IsLoaded { get; }
 
     event EventHandler<RepositoryChangedEventArgs>? Changed;
@@ -134,6 +146,19 @@ public interface IOrganizerRepository
     Task RenameProjectAsync(Project project, string newName, CancellationToken ct = default);
 
     Task DeleteProjectAsync(Project project, CancellationToken ct = default);
+
+    /// <summary>
+    /// Puts a project away: it leaves <see cref="Projects"/> and joins <see cref="ArchivedProjects"/>;
+    /// its folder stays. Raises <see cref="ChangeKind.ProjectRemoved"/>, then
+    /// <see cref="ChangeKind.ArchivedProjectsChanged"/>. The default project cannot be archived.
+    /// </summary>
+    Task<ArchivedProject> ArchiveProjectAsync(Project project, CancellationToken ct = default);
+
+    /// <summary>
+    /// Loads an archived project back into <see cref="Projects"/>. Raises <see cref="ChangeKind.ProjectAdded"/>,
+    /// then <see cref="ChangeKind.ArchivedProjectsChanged"/>.
+    /// </summary>
+    Task<Project> UnarchiveProjectAsync(ArchivedProject project, CancellationToken ct = default);
 
     /// <summary>Default name for a new list of <paramref name="type"/> in <paramref name="project"/>; see <see cref="IOrganizerStore.NextListName"/>.</summary>
     string NextListName(Project project, ListType type);

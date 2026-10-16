@@ -75,22 +75,47 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
         Directory.CreateDirectory(RootPath);
         await EnsureDefaultProjectAsync(ct).ConfigureAwait(false);
 
+        // Only the projects the registry names are loaded; one listing of the root tells which of
+        // their folders still exist (and their casing). Archived projects are not touched.
+        ProjectRegistry registry = ProjectRegistry.Load(RootPath, _logger);
+        var folders = Directory.EnumerateDirectories(RootPath)
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .Where(n => !n.StartsWith('.'))
+            .ToDictionary(n => n, n => n, PathGuard.PathComparer);
+        registry.SetActive(folders[Project.DefaultName]); // never archived, always loaded
+
+        foreach (ArchivedProject archived in registry.Archived.Where(a => !folders.ContainsKey(a.Name)))
+        {
+            _logger.LogWarning("Archived project folder {Folder} is gone; dropping it from {File}", archived.Path, ProjectRegistry.FileName);
+            registry.Remove(archived.Name);
+        }
+
         var projects = new List<Project>();
-        foreach (string dir in Directory.EnumerateDirectories(RootPath))
+        foreach (string name in registry.ActiveNames)
         {
             ct.ThrowIfCancellationRequested();
-            if (IsIgnoredFolder(dir))
+            if (!folders.TryGetValue(name, out string? actual))
             {
+                _logger.LogWarning("Project folder {Folder} is gone; dropping it from {File}", Path.Combine(RootPath, name), ProjectRegistry.FileName);
+                registry.Remove(name);
                 continue;
             }
 
-            var project = await LoadProjectAsync(dir, ct).ConfigureAwait(false);
+            if (!actual.Equals(name, StringComparison.Ordinal))
+            {
+                registry.Rename(name, actual); // renamed by hand in casing only
+            }
+
+            var project = await LoadProjectAsync(Path.Combine(RootPath, actual), ct).ConfigureAwait(false);
             if (project is not null)
             {
                 projects.Add(project);
             }
         }
 
+        _registry = registry;
+        await SaveRegistryQuietlyAsync(ct).ConfigureAwait(false);
         projects.Sort(CompareProjects);
         return projects;
     }
@@ -336,9 +361,20 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
     {
         string folder = ToFolderName(name);
         string path = PathGuard.Combine(RootPath, folder);
+        ProjectRegistry registry = Registry;
+        if (registry.IsArchived(folder))
+        {
+            throw new InvalidOperationException($"An archived project named '{folder}' already exists; unarchive it instead.");
+        }
+
         if (Directory.Exists(path))
         {
-            throw new InvalidOperationException($"A project named '{folder}' already exists.");
+            if (registry.IsActive(folder))
+            {
+                throw new InvalidOperationException($"A project named '{folder}' already exists.");
+            }
+
+            return await AdoptProjectFolderAsync(registry, path, ct).ConfigureAwait(false);
         }
 
         var project = new Project(folder, path)
@@ -351,6 +387,31 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
         Directory.CreateDirectory(path);
         await WriteProjectMetadataAsync(project, new ProjectMetadata { IsDefault = project.IsDefault, Created = project.Created }, ct)
             .ConfigureAwait(false);
+        registry.SetActive(folder);
+        await registry.SaveAsync(ct).ConfigureAwait(false);
+        return project;
+    }
+
+    /// <summary>
+    /// A project is created with the name of a folder that is there but not in the registry (copied in
+    /// by hand): the folder becomes the project, with what it holds. It gets a <c>_project.md</c>
+    /// when it has none.
+    /// </summary>
+    private async Task<Project> AdoptProjectFolderAsync(ProjectRegistry registry, string path, CancellationToken ct)
+    {
+        string actual = ActualPath(path) ?? path;
+        string folder = Path.GetFileName(actual);
+        if (!File.Exists(Path.Combine(actual, Project.MetadataFileName)))
+        {
+            var stub = new Project(folder, actual) { Created = Now() };
+            await WriteProjectMetadataAsync(stub, new ProjectMetadata { Created = stub.Created }, ct).ConfigureAwait(false);
+        }
+
+        Project project = await LoadProjectAsync(actual, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException($"The folder '{folder}' could not be read.");
+        registry.SetActive(folder);
+        await registry.SaveAsync(ct).ConfigureAwait(false);
+        _logger.LogInformation("Created project {Project} from the existing folder {Folder}", folder, actual);
         return project;
     }
 
@@ -370,15 +431,23 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
 
         string newPath = PathGuard.Combine(RootPath, folder);
         bool caseOnly = folder.Equals(project.Name, PathGuard.PathComparison);
+        if (!caseOnly && Registry.IsArchived(folder))
+        {
+            throw new InvalidOperationException($"An archived project named '{folder}' already exists.");
+        }
+
         if (!caseOnly && Directory.Exists(newPath))
         {
-            throw new InvalidOperationException($"A project named '{folder}' already exists.");
+            throw new InvalidOperationException(Registry.IsActive(folder)
+                ? $"A project named '{folder}' already exists."
+                : $"A folder named '{folder}' already exists in the data folder.");
         }
 
         MoveDirectory(project.Path, newPath);
+        Registry.Rename(project.Name, folder);
         project.Name = folder;
         Rebase(project, newPath);
-        return Task.CompletedTask;
+        return Registry.SaveAsync(ct);
     }
 
     public Task DeleteProjectAsync(Project project, CancellationToken ct = default)
@@ -401,7 +470,8 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             _listLocks.TryRemove(list.Path, out _);
         }
 
-        return Task.CompletedTask;
+        Registry.Remove(project.Name);
+        return Registry.SaveAsync(ct);
     }
 
     // ---------------------------------------------------------------- lists

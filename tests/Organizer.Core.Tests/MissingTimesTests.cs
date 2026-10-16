@@ -12,6 +12,7 @@ public sealed class MissingTimesTests : IDisposable
 
     public MissingTimesTests()
     {
+        _tmp.WriteProject("P");
         _tmp.WriteFile("P/Issues/_list.md", "---\ntype: issues\nnextId: 5\n---\n");
         Write("0001-no-times.md", "---\nid: 1\ntitle: No times\n---\n");
         Write("0002-created-only.md", "---\nid: 2\ntitle: Created only\ncreated: 2026-01-02T03:04:05+01:00\n---\n");

@@ -15,6 +15,12 @@ public enum TreeNodeKind
 
     /// <summary>The "+ New note" placeholder shown under a list that has no items.</summary>
     NewItem,
+
+    /// <summary>"Archived Projects" at the bottom of the tree (<see cref="ArchivedProjectsNodeVm"/>).</summary>
+    Archive,
+
+    /// <summary>An archived project under <see cref="Archive"/> (<see cref="ArchivedProjectNodeVm"/>).</summary>
+    ArchivedProject,
 }
 
 /// <summary>
@@ -68,7 +74,7 @@ public abstract partial class TreeNodeViewModel : ObservableObject, IExpandableN
     protected virtual bool ComputeDefaultExpanded() => true;
 
     /// <summary>Projects and lists always; a folder or milestone only while it holds something (see <see cref="TreeExpansion"/>).</summary>
-    bool IExpandableNode.CanRecordCollapsed => Children.Count > 0 || Kind is TreeNodeKind.Project or TreeNodeKind.List;
+    bool IExpandableNode.CanRecordCollapsed => Children.Count > 0 || Kind is TreeNodeKind.Project or TreeNodeKind.List or TreeNodeKind.Archive;
 
     /// <summary>Tree path used for persistence and links: <c>Project</c>, <c>Project/List</c>, <c>Project/List/12</c> or <c>Project/List/Recipes/Sweet</c> (a folder).</summary>
     public abstract string Path { get; }
@@ -96,14 +102,26 @@ public abstract partial class TreeNodeViewModel : ObservableObject, IExpandableN
 
     public bool IsNewItem => Kind == TreeNodeKind.NewItem;
 
-    /// <summary>Folders, items and the "+ New item" row draw their icon in the secondary colour; projects and lists in the text colour.</summary>
-    public bool HasSecondaryIcon => Kind is TreeNodeKind.Folder or TreeNodeKind.Item or TreeNodeKind.NewItem;
+    /// <summary>An archived project: its menu offers "Unarchive" and nothing that changes it.</summary>
+    public bool IsArchivedProject => Kind == TreeNodeKind.ArchivedProject;
+
+    /// <summary>Rename and Delete in the context menu: not for the "+ New item" row and the archive.</summary>
+    public bool HasEditActions => Kind is not (TreeNodeKind.NewItem or TreeNodeKind.Archive or TreeNodeKind.ArchivedProject);
+
+    /// <summary>"Open folder in Explorer": every node with a folder of its own.</summary>
+    public bool CanOpenFolder => Kind is not (TreeNodeKind.NewItem or TreeNodeKind.Archive);
+
+    /// <summary>"Archive project": projects other than the default one.</summary>
+    public virtual bool CanArchive => false;
+
+    /// <summary>Folders, items, archived projects and the "+ New item" row draw their icon in the secondary colour; projects and lists in the text colour.</summary>
+    public bool HasSecondaryIcon => Kind is TreeNodeKind.Folder or TreeNodeKind.Item or TreeNodeKind.NewItem or TreeNodeKind.ArchivedProject;
 
     /// <summary>The row can be picked up for drag and drop (everything but the "+ New item" row).</summary>
     public virtual bool CanDrag => true;
 
-    /// <summary>"Open" in the context menu: folders and items have a page.</summary>
-    public bool CanOpen => Kind is TreeNodeKind.Folder or TreeNodeKind.Item;
+    /// <summary>"Open" in the context menu: folders, items and the archive have a page.</summary>
+    public bool CanOpen => Kind is TreeNodeKind.Folder or TreeNodeKind.Item or TreeNodeKind.Archive or TreeNodeKind.ArchivedProject;
 
     /// <summary>"New item" in the context menu (see <see cref="NewItemText"/>): lists, folders and the "+ New item" row.</summary>
     public bool CanAddItem => Kind is TreeNodeKind.List or TreeNodeKind.Folder or TreeNodeKind.NewItem;

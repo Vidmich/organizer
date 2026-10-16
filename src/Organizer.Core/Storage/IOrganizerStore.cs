@@ -28,10 +28,30 @@ public interface IOrganizerStore
     IReadOnlyList<UnreadableFile> UnreadableFiles => [];
 
     /// <summary>
-    /// Reads the whole tree. Creates the root folder and the default project when missing.
-    /// Projects come back default-first, then by name; lists by order then name; items by order then id.
+    /// Reads the active projects (see <see cref="ProjectRegistry"/>; folders it does not name are left
+    /// out, archived projects are only listed in <see cref="ArchivedProjects"/>). Creates the root
+    /// folder and the default project when missing. Projects come back default-first, then by name;
+    /// lists by order then name; items by order then id.
     /// </summary>
     Task<IReadOnlyList<Project>> LoadAllAsync(CancellationToken ct = default);
+
+    /// <summary>The archived projects as of the last load or change, most recently archived first.</summary>
+    IReadOnlyList<ArchivedProject> ArchivedProjects { get; }
+
+    /// <summary>True when <paramref name="projectPath"/> is the folder of an active project in the registry (an unknown or archived folder is ignored by a sync).</summary>
+    bool IsActiveProject(string projectPath);
+
+    /// <summary>The project's folder disappeared on disk: it is dropped from the registry.</summary>
+    Task ForgetProjectAsync(Project project, CancellationToken ct = default);
+
+    /// <summary>
+    /// Marks a project archived (now) in the registry; its folder stays as it is and the instance
+    /// should no longer be used. The default project cannot be archived.
+    /// </summary>
+    Task<ArchivedProject> ArchiveProjectAsync(Project project, CancellationToken ct = default);
+
+    /// <summary>Loads an archived project and marks it active again.</summary>
+    Task<Project> UnarchiveProjectAsync(ArchivedProject project, CancellationToken ct = default);
 
     /// <summary>Reads one project folder (with lists and items). Null if the folder does not exist.</summary>
     Task<Project?> LoadProjectAsync(string projectPath, CancellationToken ct = default);
@@ -42,6 +62,11 @@ public interface IOrganizerStore
     /// <summary>Reads one item file for <paramref name="list"/> without adding it to the list. Null if missing or unreadable.</summary>
     Task<Item?> LoadItemAsync(ItemList list, string filePath, CancellationToken ct = default);
 
+    /// <summary>
+    /// Creates a project folder and adds it to the registry. A folder of that name that is not a
+    /// project yet (copied in by hand) becomes the project with what it holds; an active or archived
+    /// project of that name is refused.
+    /// </summary>
     Task<Project> CreateProjectAsync(string name, CancellationToken ct = default);
 
     Task RenameProjectAsync(Project project, string newName, CancellationToken ct = default);
