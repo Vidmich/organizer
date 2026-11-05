@@ -213,10 +213,10 @@
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Glyph="{x:Bind Glyph, Mode=OneWay}"
                             Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasSecondaryIcon)}" />
-                        <!--  Title trims, the tag chips keep their place at the right of the row (the pane is narrow)  -->
+                        <!--  Title trims; the tag chips and the item's number keep their place at the right of the row (the pane is narrow)  -->
                         <Grid
                             Grid.Column="1"
-                            ColumnDefinitions="*,Auto"
+                            ColumnDefinitions="*,Auto,Auto"
                             ColumnSpacing="6"
                             Visibility="{x:Bind local:BindingHelpers.VisibleUnless(IsEditing), Mode=OneWay}">
                             <TextBlock
@@ -239,6 +239,15 @@
                                 ItemsPanel="{StaticResource TreeChipPanel}"
                                 ItemsSource="{x:Bind Tags, Mode=OneWay}"
                                 Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasTags), Mode=OneWay}" />
+                            <!--  The number: muted and apart from the title, as it is not part of what is renamed  -->
+                            <TextBlock
+                                Grid.Column="2"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind IdText, Mode=OneWay}"
+                                ToolTipService.ToolTip="{x:Bind IdToolTip, Mode=OneWay}"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasIdText), Mode=OneWay}" />
                         </Grid>
                         <TextBox
                             Grid.Column="1"

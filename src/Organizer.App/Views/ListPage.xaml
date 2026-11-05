@@ -193,7 +193,10 @@
             <Grid
                 MinHeight="36"
                 ColumnDefinitions="56,*,150,140,110">
-                <TextBlock Style="{StaticResource SecondaryText}" Text="{x:Bind IdText, Mode=OneWay}" />
+                <TextBlock
+                    Style="{StaticResource SecondaryText}"
+                    Text="{x:Bind IdText, Mode=OneWay}"
+                    ToolTipService.ToolTip="{x:Bind IdToolTip, Mode=OneWay}" />
                 <StackPanel
                     Grid.Column="1"
                     VerticalAlignment="Center"
@@ -285,6 +288,10 @@
                         TextDecorations="{x:Bind local:BindingHelpers.StrikeWhen(Done), Mode=OneWay}"
                         TextTrimming="CharacterEllipsis"
                         ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" />
+                    <TextBlock
+                        Style="{StaticResource SecondaryText}"
+                        Text="{x:Bind IdBesideTitle, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind IdToolTip, Mode=OneWay}" />
                     <ItemsControl
                         VerticalAlignment="Center"
                         ItemTemplate="{StaticResource TagChipTemplate}"
@@ -385,6 +392,10 @@
                             Style="{StaticResource BodyStrongTextBlockStyle}"
                             Text="{x:Bind Title, Mode=OneWay}"
                             TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Style="{StaticResource SecondaryText}"
+                            Text="{x:Bind IdBesideTitle, Mode=OneWay}"
+                            ToolTipService.ToolTip="{x:Bind IdToolTip, Mode=OneWay}" />
                         <StackPanel
                             Orientation="Horizontal"
                             Spacing="4"

@@ -88,7 +88,7 @@ public sealed partial class MilestoneTaskVm : ObservableObject, ISubTaskOwner
         {
             Done = Model.Done;
             Title = Model.Title.Length > 0 ? Model.Title : $"#{Model.Id}";
-            IdText = $"#{Model.Id}";
+            IdText = ItemTexts.NumberBesideName(Model);
             DueText = ListOptions.DueText(Model.Due);
             IsOverdue = Model.IsOverdue(DateOnly.FromDateTime(DateTime.Today));
             Priority = ListOptions.ForPriority(Model.Priority);

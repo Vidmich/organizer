@@ -33,8 +33,16 @@ public abstract partial class ItemRowVm : ObservableObject
     [ObservableProperty]
     public partial string Title { get; set; } = "";
 
+    /// <summary>"#12": the issues' number column.</summary>
     [ObservableProperty]
     public partial string IdText { get; set; } = "";
+
+    /// <summary>"#12" after the title of a task or note; empty when the item has no title (the title shows the number).</summary>
+    [ObservableProperty]
+    public partial string IdBesideTitle { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string IdToolTip { get; set; } = "";
 
     [ObservableProperty]
     public partial string UpdatedText { get; set; } = "";
@@ -73,8 +81,10 @@ public abstract partial class ItemRowVm : ObservableObject
         _syncing = true;
         try
         {
-            Title = Model.Title.Length > 0 ? Model.Title : $"#{Model.Id}";
-            IdText = $"#{Model.Id}";
+            Title = ItemTexts.Name(Model);
+            IdText = ItemTexts.Number(Model);
+            IdBesideTitle = ItemTexts.NumberBesideName(Model);
+            IdToolTip = ItemTexts.NumberTooltip(Model);
             UpdatedText = ListOptions.Relative(Model.Updated);
             UpdatedTooltip = $"Updated {ListOptions.Exact(Model.Updated)}\nCreated {ListOptions.Exact(Model.Created)}";
             Tags = Model.Tags.ToArray();

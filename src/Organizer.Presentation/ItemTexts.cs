@@ -12,6 +12,35 @@ public static class ItemTexts
         return item.Title.Length > 0 ? item.Title : $"#{item.Id}";
     }
 
+    /// <summary>
+    /// <c>#12</c>: the number Organizer gives the item in its list, which the MCP tools and AI
+    /// assistants refer to it by. Shown apart from the title, which is the editable part.
+    /// </summary>
+    public static string Number(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return $"#{item.Id}";
+    }
+
+    /// <summary>
+    /// <see cref="Number"/> for showing beside <see cref="Name"/>, or empty when the item has no
+    /// title (its name already is the number).
+    /// </summary>
+    public static string NumberBesideName(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.Title.Length > 0 ? Number(item) : "";
+    }
+
+    /// <summary>"Issue number 12, given by Organizer: it cannot be changed. AI assistants refer to the issue by it."</summary>
+    public static string NumberTooltip(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        string noun = NounOf(item);
+        return $"{char.ToUpperInvariant(noun[0])}{noun[1..]} number {item.Id}, given by Organizer: it cannot be changed. "
+            + $"AI assistants refer to the {noun} by it.";
+    }
+
     /// <summary>"'Crash on start'" (or "#12") for one item, "3 issues" for several.</summary>
     public static string Describe(IReadOnlyList<Item> items)
     {

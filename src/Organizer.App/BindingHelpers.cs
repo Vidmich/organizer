@@ -24,6 +24,12 @@ public static class BindingHelpers
     /// <summary>A star column when <paramref name="value"/> is true, a collapsed one otherwise.</summary>
     public static GridLength StarWhen(bool value) => value ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
 
+    /// <summary>
+    /// The item page's title box: right after the number when there is one, otherwise pulled 8 px
+    /// left so its text lines up with the breadcrumb (the box pads its text by 8 px).
+    /// </summary>
+    public static Thickness TitleBoxMargin(bool afterNumber) => afterNumber ? new Thickness(0) : new Thickness(-8, 0, 0, 0);
+
     /// <summary>The accent colour while <paramref name="value"/> is true (a drop target), otherwise transparent.</summary>
     public static Brush AccentWhen(bool value) => value ? (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"] : Transparent;
 

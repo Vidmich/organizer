@@ -269,21 +269,34 @@
             </StackPanel>
         </Grid>
 
-        <!--  Title  -->
-        <TextBox
-            x:Name="TitleBox"
+        <!--  Number + title: the number is muted and outside the box, as Organizer gives it and it cannot be edited  -->
+        <Grid
             Grid.Row="1"
-            Margin="-8,8,0,0"
-            Padding="8,4"
-            Background="Transparent"
-            BorderThickness="0"
-            FontSize="24"
-            FontWeight="SemiBold"
-            IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-            IsSpellCheckEnabled="{x:Bind ViewModel.SpellCheck, Mode=OneWay}"
-            KeyDown="TitleBox_KeyDown"
-            PlaceholderText="Title"
-            Text="{x:Bind ViewModel.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            Margin="0,8,0,0"
+            ColumnDefinitions="Auto,*">
+            <TextBlock
+                VerticalAlignment="Center"
+                FontSize="24"
+                Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                IsTextSelectionEnabled="True"
+                Text="{x:Bind ViewModel.IdText, Mode=OneWay}"
+                ToolTipService.ToolTip="{x:Bind ViewModel.IdToolTip, Mode=OneWay}"
+                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.HasIdText), Mode=OneWay}" />
+            <TextBox
+                x:Name="TitleBox"
+                Grid.Column="1"
+                Margin="{x:Bind local:BindingHelpers.TitleBoxMargin(ViewModel.HasIdText), Mode=OneWay}"
+                Padding="8,4"
+                Background="Transparent"
+                BorderThickness="0"
+                FontSize="24"
+                FontWeight="SemiBold"
+                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
+                IsSpellCheckEnabled="{x:Bind ViewModel.SpellCheck, Mode=OneWay}"
+                KeyDown="TitleBox_KeyDown"
+                PlaceholderText="Title"
+                Text="{x:Bind ViewModel.Title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
 
         <!--  Notices  -->
         <StackPanel Grid.Row="2" Spacing="4">

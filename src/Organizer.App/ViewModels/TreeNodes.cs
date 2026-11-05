@@ -546,13 +546,20 @@ public sealed class ItemNodeVm : TreeNodeViewModel
 
     public override bool HasTags => _tags.Count > 0;
 
+    public override string IdText => ItemTexts.NumberBesideName(Model);
+
+    public override string IdToolTip => ItemTexts.NumberTooltip(Model);
+
     public override void Refresh()
     {
-        Name = Model.Title.Length == 0 ? $"#{Model.Id}" : Model.Title;
+        Name = ItemTexts.Name(Model);
         Glyph = TreeGlyphs.ForItem(Model);
         _tags = Model.Tags.ToArray();
         OnPropertyChanged(nameof(Tags));
         OnPropertyChanged(nameof(HasTags));
+        OnPropertyChanged(nameof(IdText));
+        OnPropertyChanged(nameof(HasIdText));
+        OnPropertyChanged(nameof(IdToolTip));
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(Link));
         OnPropertyChanged(nameof(CanHoldItems));

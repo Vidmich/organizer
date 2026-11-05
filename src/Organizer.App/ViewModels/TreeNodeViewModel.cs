@@ -146,6 +146,14 @@ public abstract partial class TreeNodeViewModel : ObservableObject, IExpandableN
 
     public virtual bool HasTags => false;
 
+    /// <summary>"#12" at the right of an item's row (empty elsewhere, and for an item without a title).</summary>
+    public virtual string IdText => "";
+
+    public bool HasIdText => IdText.Length > 0;
+
+    /// <summary>Explains <see cref="IdText"/>: given by Organizer, cannot be changed.</summary>
+    public virtual string IdToolTip => "";
+
     /// <summary>Text of the Explorer entry: a node's folder opens, an item's file is shown.</summary>
     public virtual string ExplorerText => "Open folder in Explorer";
 

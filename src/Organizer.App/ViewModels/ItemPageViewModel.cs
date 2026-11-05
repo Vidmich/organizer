@@ -191,9 +191,19 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string Glyph { get; set; } = "";
 
-    /// <summary>"Project / List · #12".</summary>
+    /// <summary>"Project / List" (with the folder of a note), or "Project / List · new task" for a draft.</summary>
     [ObservableProperty]
     public partial string Breadcrumb { get; set; } = "";
+
+    /// <summary>"#12" in front of the title, apart from the editable box; empty for a draft (no number yet).</summary>
+    [ObservableProperty]
+    public partial string IdText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial bool HasIdText { get; set; }
+
+    [ObservableProperty]
+    public partial string IdToolTip { get; set; } = "";
 
     // ----- editable fields ----------------------------------------------------------------------
 
@@ -438,18 +448,23 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
         if (IsDraft)
         {
             Breadcrumb = $"{location} · new {Noun}";
+            IdText = "";
+            IdToolTip = "";
             CreatedText = "Not saved yet";
             UpdatedText = "Saving creates the file";
         }
         else
         {
-            Breadcrumb = Model.List is null ? $"#{Model.Id}" : $"{location} · #{Model.Id}";
+            Breadcrumb = Model.List is null ? "" : location;
+            IdText = ItemTexts.Number(Model);
+            IdToolTip = ItemTexts.NumberTooltip(Model);
             CreatedText = $"Created {ListOptions.Relative(Model.Created)} ({ListOptions.Exact(Model.Created)})";
             UpdatedText = $"Updated {ListOptions.Relative(Model.Updated)} ({ListOptions.Exact(Model.Updated)})";
         }
 
+        HasIdText = IdText.Length > 0;
         FilePath = Model.FilePath;
-        FileName = Model.FilePath.Length == 0 ? "" : Path.GetFileName(Model.FilePath);
+        FileName =Model.FilePath.Length == 0 ? "" : Path.GetFileName(Model.FilePath);
         OnPropertyChanged(nameof(Link));
         OnPropertyChanged(nameof(BaseFolder));
     }
