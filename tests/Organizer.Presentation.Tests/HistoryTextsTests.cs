@@ -63,7 +63,7 @@ public sealed class HistoryTextsTests
     {
         HistoryTexts.Fields(new Issue { Status = IssueStatus.InProgress, Priority = Priority.High, Labels = ["bug"], Tags = ["ui"] })
             .Should().Be("In progress · High · Labels: bug · Tags: ui");
-        HistoryTexts.Fields(new Issue()).Should().Be("Open · Medium");
+        HistoryTexts.Fields(new Issue()).Should().Be("Planned · Medium");
         HistoryTexts.Fields(new TaskItem { Done = true, Due = new DateOnly(2026, 12, 1), Priority = Priority.Low })
             .Should().Be("Task · Done · Due 2026-12-01 · Low");
         HistoryTexts.Fields(new TaskItem { IsMilestone = true }).Should().Be("Milestone · Not done · Medium");

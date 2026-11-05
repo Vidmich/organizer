@@ -81,7 +81,8 @@ public abstract class Item
 /// <summary>Bug / issue with a workflow status.</summary>
 public sealed class Issue : Item
 {
-    public IssueStatus Status { get; set; } = IssueStatus.Open;
+    /// <summary>A new issue starts <see cref="IssueStatus.Planned"/>; a file without a status reads as <see cref="IssueStatus.Open"/> (see <see cref="Markdown.ItemMapper"/>).</summary>
+    public IssueStatus Status { get; set; } = IssueStatus.Planned;
 
     public Priority Priority { get; set; } = Priority.Medium;
 

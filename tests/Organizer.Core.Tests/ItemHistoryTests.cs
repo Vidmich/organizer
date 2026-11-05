@@ -83,7 +83,7 @@ public sealed class ItemHistoryTests : IAsyncLifetime
         edit.Kind.Should().Be(HistoryKind.Edited);
         edit.At.Should().Be(T0.AddMinutes(5));
         edit.Changes.Should().Equal(
-            new FieldChange(HistoryDiff.Status, "open", "resolved"),
+            new FieldChange(HistoryDiff.Status, "planned", "resolved"),
             new FieldChange(HistoryDiff.Labels, null, "bug, ui"));
         edit.BodyChanged.Should().BeTrue();
         edit.ToItem().Body.Should().Be("second\n");
@@ -188,13 +188,13 @@ public sealed class ItemHistoryTests : IAsyncLifetime
     {
         Issue issue = await NewIssue();
         Later(5);
-        File.WriteAllText(issue.FilePath, File.ReadAllText(issue.FilePath).Replace("status: open", "status: closed"));
+        File.WriteAllText(issue.FilePath, File.ReadAllText(issue.FilePath).Replace("status: planned", "status: closed"));
 
         await _repo.SyncAsync([issue.FilePath]);
 
         HistoryEntry outside = (await Recorded(_bugs, issue.Id))[^1];
         outside.Source.Should().Be(HistorySource.Outside);
-        outside.Changes.Should().Equal(new FieldChange(HistoryDiff.Status, "open", "closed"));
+        outside.Changes.Should().Equal(new FieldChange(HistoryDiff.Status, "planned", "closed"));
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed class ItemHistoryTests : IAsyncLifetime
         await _repo.RestoreVersionAsync(issue, first);
 
         issue.Title.Should().Be("Crash");
-        issue.Status.Should().Be(IssueStatus.Open);
+        issue.Status.Should().Be(IssueStatus.Planned);
         issue.Body.Should().Be("first\n");
         issue.Tags.Should().BeEmpty();
         HistoryEntry restored = (await Recorded(_bugs, issue.Id))[^1];

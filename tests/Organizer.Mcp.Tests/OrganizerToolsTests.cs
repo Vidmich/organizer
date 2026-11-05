@@ -318,7 +318,8 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         Titles(await Call("search_issues", new { project, text = "login" })).Should().Equal("One", "Three");
         Titles(await Call("search_issues", new { project, text = "crash" })).Should().Equal("One", "Four");
         Titles(await Call("search_issues", new { project, list = "Bugs", text = "crash" })).Should().Equal("One");
-        Titles(await Call("search_issues", new { project, body = "crash", status = "open" })).Should().Equal("One", "Four");
+        Titles(await Call("search_issues", new { project, body = "crash", status = "open" })).Should().Equal("One");
+        Titles(await Call("search_issues", new { project, body = "crash", status = "planned" })).Should().Equal(["Four"], "an issue created without a status is planned");
         Titles(await Call("search_issues", new { project, title = "t" })).Should().Equal("Two", "Three");
         Titles(await Call("search_issues", new { project, text = "login", label = "ui" })).Should().Equal("One");
         Titles(await Call("search_issues", new { project, text = "#2" })).Should().Equal("Two");

@@ -166,7 +166,7 @@ public class UpdateAndValidationTests : IClassFixture<ToolsFixture>
             .Should().Equal(("edited", "app"), ("created", "mcp"));
         JsonElement change = versions[0].GetProperty("changes").EnumerateArray().Should().ContainSingle().Subject;
         (change.GetProperty("field").GetString(), change.GetProperty("from").GetString(), change.GetProperty("to").GetString())
-            .Should().Be(("status", "open", "resolved"));
+            .Should().Be(("status", "planned", "resolved"));
         versions[0].TryGetProperty("body", out _).Should().BeFalse("bodies only come on request");
 
         JsonElement withBodies = await Call("get_issue_history", new { project, list = "Bugs", id = 1, includeBodies = true, limit = 1, offset = 1 });

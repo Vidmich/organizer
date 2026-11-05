@@ -167,6 +167,19 @@ public class ItemMapperTests
     }
 
     [Fact]
+    public void A_new_issue_is_planned_but_a_file_without_a_status_reads_as_open()
+    {
+        new Issue().Status.Should().Be(IssueStatus.Planned);
+
+        var old = (Issue)Mapper.ToItem(FrontMatterSerializer.Parse("---\nid: 1\ntitle: x\n---\n"), ListType.Issues);
+        var planned = (Issue)Mapper.ToItem(FrontMatterSerializer.Parse("---\nid: 2\ntitle: y\nstatus: planned\n---\n"), ListType.Issues);
+
+        old.Status.Should().Be(IssueStatus.Open, "files written before 'planned' existed may leave the status out");
+        planned.Status.Should().Be(IssueStatus.Planned);
+        FrontMatterSerializer.Write(Mapper.ToDocument(planned)).Should().Contain("status: planned\n");
+    }
+
+    [Fact]
     public void Invalid_enum_falls_back_to_default_and_logs_warning()
     {
         var logger = new CapturingLogger();

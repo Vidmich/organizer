@@ -74,7 +74,7 @@ synced with any tool. The app watches the folder and picks up outside changes wh
 ---
 id: 12
 title: Crash on start
-status: open            # issues: open, in-progress, resolved, closed, archived (put away: not in the tree)
+status: planned         # issues: planned (new issues), open, in-progress, resolved, closed, archived (put away: not in the tree); missing = open
 priority: high          # issues and tasks: low, medium, high, critical
 labels: [ui, urgent]    # issues
 done: false             # tasks

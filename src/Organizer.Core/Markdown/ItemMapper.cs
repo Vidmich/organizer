@@ -127,7 +127,7 @@ public sealed class ItemMapper
         switch (item)
         {
             case Issue issue:
-                issue.Status = GetEnum(doc, FrontMatterKeys.Status, IssueStatus.Open, where);
+                issue.Status = GetEnum(doc, FrontMatterKeys.Status, IssueStatus.Open, where); // files from before "planned" existed
                 issue.Priority = GetEnum(doc, FrontMatterKeys.Priority, Priority.Medium, where);
                 issue.Labels = GetStringList(doc, FrontMatterKeys.Labels);
                 break;

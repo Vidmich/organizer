@@ -463,7 +463,7 @@ public sealed class FileOrganizerStoreTests : IDisposable
         list.NextId.Should().Be(3);
 
         _tmp.ReadFile("P/Issues/0001-crash-on-start.md").Should().Be(
-            "---\nid: 1\ntitle: Crash on start\nstatus: open\npriority: high\nlabels: [ui]\ntags: []\norder: 0\n" +
+            "---\nid: 1\ntitle: Crash on start\nstatus: planned\npriority: high\nlabels: [ui]\ntags: []\norder: 0\n" +
             "created: 2026-09-11T10:20:00+00:00\nupdated: 2026-09-11T10:20:00+00:00\n---\n\nSteps\n");
         _tmp.ReadFile("P/Issues/_list.md").Should().Contain("nextId: 3\n");
         Directory.EnumerateFiles(list.Path, "*.tmp").Should().BeEmpty();

@@ -592,6 +592,7 @@
                         </ItemsPanelTemplate>
                     </controls:Segmented.ItemsPanel>
                     <controls:SegmentedItem Content="All" />
+                    <controls:SegmentedItem Content="Planned" />
                     <controls:SegmentedItem Content="Open" />
                     <controls:SegmentedItem Content="In progress" />
                     <controls:SegmentedItem Content="Resolved" />

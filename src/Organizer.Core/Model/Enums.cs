@@ -11,6 +11,9 @@ public enum ListType
 /// <summary>Workflow state of an <see cref="Issue"/>.</summary>
 public enum IssueStatus
 {
+    /// <summary>Written down, not yet taken up: the status a new issue starts with.</summary>
+    Planned,
+
     Open,
     InProgress,
     Resolved,

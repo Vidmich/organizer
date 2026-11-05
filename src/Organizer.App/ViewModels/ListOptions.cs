@@ -60,6 +60,7 @@ public static class ListOptions
 {
     public static IReadOnlyList<StatusOption> Statuses { get; } =
     [
+        new(IssueStatus.Planned, "Planned", Color.FromArgb(255, 56, 189, 248)),
         new(IssueStatus.Open, "Open", Color.FromArgb(255, 34, 197, 94)),
         new(IssueStatus.InProgress, "In progress", Color.FromArgb(255, 245, 158, 11)),
         new(IssueStatus.Resolved, "Resolved", Color.FromArgb(255, 139, 92, 246)),
