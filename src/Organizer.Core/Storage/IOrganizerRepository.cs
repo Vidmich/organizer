@@ -141,7 +141,14 @@ public interface IOrganizerRepository
 
     Item? FindItem(ItemList list, int id);
 
-    Task<Project> CreateProjectAsync(string name, CancellationToken ct = default);
+    /// <summary>
+    /// Creates a project (or takes over a folder of that name that is no project yet, see
+    /// <see cref="IOrganizerStore.CreateProjectAsync"/>). With <paramref name="standardLists"/> it
+    /// also gets the <see cref="OrganizerRepository.StandardLists"/> it does not have yet, and <see cref="ChangeKind.ProjectAdded"/>
+    /// is raised once with them in place. A list that cannot be created is logged and left out: the
+    /// project exists either way.
+    /// </summary>
+    Task<Project> CreateProjectAsync(string name, bool standardLists = false, CancellationToken ct = default);
 
     Task RenameProjectAsync(Project project, string newName, CancellationToken ct = default);
 

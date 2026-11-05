@@ -63,10 +63,9 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
     private async Task<string> NewProject(string suffix)
     {
         string name = $"P {suffix} {Guid.NewGuid():N}"[..24];
-        await Call("create_project", new { name });
-        await Call("create_issue_list", new { project = name, name = "Bugs" });
-        await Call("create_task_list", new { project = name, name = "Todo" });
-        await Call("create_note_list", new { project = name, name = "Notes" });
+        await Call("create_project", new { name }); // comes with Issues, Tasks and Notes
+        await Call("rename_issue_list", new { project = name, list = "Issues", newName = "Bugs" });
+        await Call("rename_task_list", new { project = name, list = "Tasks", newName = "Todo" });
         return name;
     }
 
@@ -147,6 +146,8 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         JsonElement created = await Call("create_project", new { name });
         created.GetProperty("name").GetString().Should().Be(name);
         Directory.Exists(_f.Server.Folder.Sub(name)).Should().BeTrue();
+        created.GetProperty("lists").EnumerateArray().Select(l => (l.GetProperty("name").GetString(), l.GetProperty("type").GetString()))
+            .Should().BeEquivalentTo([("Issues", "issues"), ("Tasks", "tasks"), ("Notes", "notes")], "a new project gets one list of each kind");
 
         string renamed = name + " v2";
         (await Call("rename_project", new { project = name, newName = renamed })).GetProperty("name").GetString().Should().Be(renamed);

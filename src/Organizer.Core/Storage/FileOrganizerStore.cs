@@ -484,7 +484,7 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
         {
             string candidate = n == 1 ? baseName : $"{baseName} {n}";
             bool taken = project.Lists.Any(l => l.Name.Equals(candidate, PathGuard.PathComparison))
-                || Directory.Exists(PathGuard.Combine(project.Path, candidate));
+                || Path.Exists(PathGuard.Combine(project.Path, candidate)); // a folder, or a file in the way
             if (!taken)
             {
                 return candidate;

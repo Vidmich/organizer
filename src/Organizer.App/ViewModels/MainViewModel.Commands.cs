@@ -30,7 +30,7 @@ public sealed partial class MainViewModel
             return;
         }
 
-        Project project = await repo.CreateProjectAsync(name);
+        Project project = await repo.CreateProjectAsync(name, standardLists: true);
         ProjectNodeVm node = EnsureProjectNode(project);
         node.IsExpanded = true;
         SelectNode(node);

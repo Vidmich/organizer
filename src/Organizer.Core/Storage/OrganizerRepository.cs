@@ -77,13 +77,18 @@ public sealed class OrganizerRepository : IOrganizerRepository
 
     // ---------------------------------------------------------------- projects
 
-    public async Task<Project> CreateProjectAsync(string name, CancellationToken ct = default)
+    public async Task<Project> CreateProjectAsync(string name, bool standardLists = false, CancellationToken ct = default)
     {
         var derived = new List<RepositoryChangedEventArgs>();
         var project = await Locked(async () =>
         {
             var created = await Store.CreateProjectAsync(name, ct).ConfigureAwait(false);
             await ReconcileMilestonesAsync(created.Lists, derived, ct).ConfigureAwait(false); // an existing folder may hold lists
+            if (standardLists)
+            {
+                await AddStandardListsAsync(created, ct).ConfigureAwait(false);
+            }
+
             return created;
         }, ct).ConfigureAwait(false);
         Volatile.Write(ref _projects, Sorted([.. _projects, project]));
@@ -646,6 +651,34 @@ public sealed class OrganizerRepository : IOrganizerRepository
     /// matches its tasks (see <see cref="MilestoneState"/>) and queues an <see cref="ChangeKind.ItemChanged"/>
     /// for each. Runs under the gate, after the change that may have upset the milestones.
     /// </summary>
+    /// <summary>The lists a new project gets in the app and through the MCP server: one of each kind, named after it.</summary>
+    public static IReadOnlyList<ListType> StandardLists { get; } = [ListType.Issues, ListType.Tasks, ListType.Notes];
+
+    /// <summary>
+    /// Gives <paramref name="project"/> each of the <see cref="StandardLists"/> it has no list of yet
+    /// (a taken-over folder may hold some). Named "Issues", "Tasks", "Notes" ("Notes 2" when a folder
+    /// has the name). A failure is logged: the project is created already and stays.
+    /// </summary>
+    private async Task AddStandardListsAsync(Project project, CancellationToken ct)
+    {
+        foreach (ListType type in StandardLists)
+        {
+            if (project.Lists.Any(l => l.Type == type))
+            {
+                continue;
+            }
+
+            try
+            {
+                await Store.CreateListAsync(project, Store.NextListName(project, type), type, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                _logger.LogWarning(ex, "Could not create the {Type} list of the new project {Project}", type, project.Name);
+            }
+        }
+    }
+
     private async Task ReconcileMilestonesAsync(IEnumerable<ItemList> lists, List<RepositoryChangedEventArgs> events, CancellationToken ct)
     {
         foreach (ItemList list in lists.Where(l => l.Type == ListType.Tasks).Distinct())

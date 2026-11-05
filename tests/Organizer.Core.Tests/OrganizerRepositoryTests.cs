@@ -75,6 +75,41 @@ public sealed class OrganizerRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_project_can_start_with_an_issue_a_task_and_a_note_list()
+    {
+        await _repo.LoadAsync();
+        _events.Clear();
+
+        var p = await _repo.CreateProjectAsync("Work", standardLists: true);
+
+        p.Lists.Select(l => (l.Name, l.Type)).Should().BeEquivalentTo(
+            [("Issues", ListType.Issues), ("Tasks", ListType.Tasks), ("Notes", ListType.Notes)]);
+        _events.Should().ContainSingle("the project is announced once, with its lists in place")
+            .Which.Kind.Should().Be(ChangeKind.ProjectAdded);
+        File.Exists(_tmp.Sub("Work", "Tasks", "_list.md")).Should().BeTrue();
+
+        var reloaded = new OrganizerRepository(_tmp.NewStore());
+        await reloaded.LoadAsync();
+        reloaded.FindProject("Work")!.Lists.Should().HaveCount(3);
+
+        (await _repo.CreateProjectAsync("Bare")).Lists.Should().BeEmpty("lists are only added when asked for");
+    }
+
+    [Fact]
+    public async Task A_taken_over_folder_only_gets_the_kinds_of_list_it_lacks()
+    {
+        _tmp.WriteFile("Work/Bugs/_list.md", "---\ntype: issues\nnextId: 1\n---\n");
+        _tmp.WriteFile("Work/Tasks", "a file where the list folder would go");
+        await _repo.LoadAsync();
+
+        var p = await _repo.CreateProjectAsync("Work", standardLists: true);
+
+        p.Lists.Select(l => (l.Name, l.Type)).Should().BeEquivalentTo(
+            [("Bugs", ListType.Issues), ("Tasks 2", ListType.Tasks), ("Notes", ListType.Notes)],
+            "it has an issue list already, and 'Tasks' is taken by a file");
+    }
+
+    [Fact]
     public async Task List_and_item_operations_raise_events_with_context()
     {
         await _repo.LoadAsync();

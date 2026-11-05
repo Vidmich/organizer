@@ -48,13 +48,13 @@ public sealed partial class OrganizerTools
         ProjectInfo.From(ProjectOf(Repository(), project));
 
     [McpServerTool(Name = "create_project", Title = "Create project", Destructive = false, OpenWorld = false)]
-    [Description("Creates an empty project. The name becomes a folder name, so it must not contain characters such as / \\ : * ? \" < > |.")]
+    [Description("Creates a project with one issue list, one task list and one note list, named Issues, Tasks and Notes. The name becomes a folder name, so it must not contain characters such as / \\ : * ? \" < > |.")]
     public async Task<ProjectInfo> CreateProject(
         [Description("Name of the new project.")] string name,
         CancellationToken ct)
     {
         IOrganizerRepository repository = Repository();
-        Project project = await Run(() => repository.CreateProjectAsync(Require(name, "name"), ct)).ConfigureAwait(false);
+        Project project = await Run(() => repository.CreateProjectAsync(Require(name, "name"), standardLists: true, ct)).ConfigureAwait(false);
         _logger.LogInformation("MCP created project {Project}", project.Name);
         return ProjectInfo.From(project);
     }

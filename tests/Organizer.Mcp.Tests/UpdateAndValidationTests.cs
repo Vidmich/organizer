@@ -22,10 +22,9 @@ public class UpdateAndValidationTests : IClassFixture<ToolsFixture>
     private async Task<string> NewProject(string suffix)
     {
         string name = $"U {suffix} {Guid.NewGuid():N}"[..24];
-        await Call("create_project", new { name });
-        await Call("create_issue_list", new { project = name, name = "Bugs" });
-        await Call("create_task_list", new { project = name, name = "Todo" });
-        await Call("create_note_list", new { project = name, name = "Notes" });
+        await Call("create_project", new { name }); // comes with Issues, Tasks and Notes
+        await Call("rename_issue_list", new { project = name, list = "Issues", newName = "Bugs" });
+        await Call("rename_task_list", new { project = name, list = "Tasks", newName = "Todo" });
         return name;
     }
 
