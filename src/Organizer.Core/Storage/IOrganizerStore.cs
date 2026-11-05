@@ -1,3 +1,4 @@
+using Organizer.Core.History;
 using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
@@ -108,6 +109,14 @@ public interface IOrganizerStore
 
     /// <summary>Applies a new manual order (see <see cref="ManualOrder"/>). Only items whose order actually changed are rewritten.</summary>
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+
+    /// <summary>
+    /// The versions of an issue or task, newest first (see <see cref="ItemHistoryFile"/>). When the
+    /// item's current state is not the last recorded version (its file changed unseen, or it has no
+    /// history yet) that state comes first, marked <see cref="HistoryEntry.IsUnrecorded"/>. Empty
+    /// for notes and detached items.
+    /// </summary>
+    Task<IReadOnlyList<HistoryEntry>> ReadHistoryAsync(Item item, CancellationToken ct = default);
 
     // ---------------------------------------------------------------- folders of notes lists
 

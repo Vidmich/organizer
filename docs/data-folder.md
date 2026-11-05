@@ -17,6 +17,8 @@ synced with any tool. The app watches the folder and picks up outside changes wh
       0012-crash-on-start.md
     Tasks/
       _list.md                type: tasks
+      .history/               the versions of the list's items, one file per item (issues and tasks)
+        0002.jsonl
       0001-release-1-0.md     milestone
       0002-write-docs.md      parent: 1
     Notes/
@@ -56,6 +58,15 @@ synced with any tool. The app watches the folder and picks up outside changes wh
   time and length of each file. Starting the app reads that one file per project and only the item files
   that changed since (by time or length); the index is rewritten after such a start. It is safe to delete
   (the next start reads every file and writes a new one) and never authoritative: the Markdown files are.
+- Issue and task lists keep the **history** of their items in `.history/NNNN.jsonl`, one JSON object per
+  line, oldest first. Each line is one version: when (`at`), by whom (`source`: `app`, `mcp`, `outside` for a
+  file edited outside Organizer, `unknown` for the version an item had when history began), what happened
+  (`kind`: `created`, `edited`, `moved`, `restored`, `recorded`), the fields that changed (`changes`, each
+  with `field`, `from`, `to`), whether the body changed (`body`) and the whole item file of that version
+  (`text`). Saves of one item from one source within two minutes are one entry (autosave while typing). The
+  history moves and is deleted with its item and is never read at startup, only when an item's history page
+  or the `get_issue_history` / `get_task_history` tools ask for it. Deleting a `.history` folder loses the
+  history and nothing else. Notes keep no history.
 
 ## Item file
 

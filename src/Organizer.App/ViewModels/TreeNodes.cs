@@ -548,6 +548,8 @@ public sealed class ItemNodeVm : TreeNodeViewModel
 
     public override string IdText => ItemTexts.NumberBesideName(Model);
 
+    public override bool HasHistory => MainViewModel.HasHistory(Model);
+
     public override string IdToolTip => ItemTexts.NumberTooltip(Model);
 
     public override void Refresh()

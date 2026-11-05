@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Organizer.Core.History;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 
@@ -226,6 +227,11 @@ public sealed partial class FileOrganizerStore
         if (existing is null)
         {
             list.Items.Add(fresh);
+            if (!File.Exists(ItemHistoryFile.PathFor(list.Path, fresh.Id)))
+            {
+                await RecordHistoryAsync(list, null, fresh, HistoryKind.Created, HistorySource.Outside, ct: ct).ConfigureAwait(false);
+            }
+
             return new ItemReload(ItemReloadKind.Added, fresh, null);
         }
 
@@ -235,6 +241,7 @@ public sealed partial class FileOrganizerStore
         }
 
         list.Items[list.Items.IndexOf(existing)] = fresh;
+        await RecordHistoryAsync(list, existing, fresh, HistoryKind.Edited, HistorySource.Outside, ct: ct).ConfigureAwait(false);
         return new ItemReload(ItemReloadKind.Changed, fresh, existing);
     }
 

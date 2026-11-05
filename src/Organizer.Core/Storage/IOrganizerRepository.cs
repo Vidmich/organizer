@@ -1,3 +1,4 @@
+using Organizer.Core.History;
 using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
@@ -191,6 +192,16 @@ public interface IOrganizerRepository
     Task<Item> MoveItemAsync(Item item, ItemList target, CancellationToken ct = default);
 
     Task ReorderAsync(ItemList list, IReadOnlyList<Item> newOrder, CancellationToken ct = default);
+
+    /// <summary>The versions of an issue or task, newest first; see <see cref="IOrganizerStore.ReadHistoryAsync"/>.</summary>
+    Task<IReadOnlyList<HistoryEntry>> ReadHistoryAsync(Item item, CancellationToken ct = default);
+
+    /// <summary>
+    /// Brings <paramref name="item"/> back to <paramref name="version"/> (one of its history
+    /// entries): title, body, tags and the fields both kinds share (see <see cref="HistoryRestore"/>),
+    /// saved as a new <see cref="HistoryKind.Restored"/> version. Raises <see cref="ChangeKind.ItemChanged"/>.
+    /// </summary>
+    Task RestoreVersionAsync(Item item, HistoryEntry version, CancellationToken ct = default);
 
     /// <summary>Default name for a new folder under <paramref name="parent"/>; see <see cref="IOrganizerStore.NextFolderName"/>.</summary>
     string NextFolderName(ItemList list, NoteFolder? parent);

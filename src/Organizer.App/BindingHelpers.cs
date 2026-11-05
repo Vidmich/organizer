@@ -14,6 +14,8 @@ public static class BindingHelpers
 
     public static Visibility VisibleUnless(bool value) => value ? Visibility.Collapsed : Visibility.Visible;
 
+    public static bool Not(bool value) => !value;
+
     /// <summary>Dims finished rows (closed issues, done tasks).</summary>
     public static double DimWhen(bool value) => value ? 0.55 : 1.0;
 

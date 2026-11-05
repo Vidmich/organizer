@@ -539,6 +539,9 @@ public sealed partial class ListPageViewModel : ObservableObject, IDisposable
     });
 
     [RelayCommand]
+    private Task ShowHistory(ItemRowVm? row) => row is null ? Task.CompletedTask : _owner.ShowHistoryAsync(row.Model);
+
+    [RelayCommand]
     private void CopyLink(ItemRowVm? row) => Run("Copy link", () =>
     {
         if (row is not null)

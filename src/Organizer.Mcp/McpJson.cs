@@ -22,6 +22,7 @@ namespace Organizer.Mcp;
 [JsonSerializable(typeof(IReadOnlyList<ListInfo>))]
 [JsonSerializable(typeof(ItemInfo))]
 [JsonSerializable(typeof(ItemPage))]
+[JsonSerializable(typeof(HistoryPage))]
 [JsonSerializable(typeof(FolderInfo))]
 [JsonSerializable(typeof(IReadOnlyList<FolderInfo>))]
 [JsonSerializable(typeof(OkResult))]

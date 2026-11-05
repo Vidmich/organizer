@@ -47,6 +47,7 @@ public static class McpToolCatalog
             new("list_issues", "List issues", McpToolAction.Read),
             new("search_issues", "Search issues", McpToolAction.Read),
             new("get_issue", "Get an issue", McpToolAction.Read),
+            new("get_issue_history", "Get the history of an issue", McpToolAction.Read),
             new("create_issue", "Create an issue", McpToolAction.Create),
             new("update_issue", "Update an issue (title, body, priority, labels, tags)", McpToolAction.Update),
             new("set_issue_status", "Change the status of an issue", McpToolAction.Update),
@@ -71,6 +72,7 @@ public static class McpToolCatalog
         [
             new("list_tasks", "List tasks", McpToolAction.Read),
             new("get_task", "Get a task", McpToolAction.Read),
+            new("get_task_history", "Get the history of a task or milestone", McpToolAction.Read),
             new("create_task", "Create a task", McpToolAction.Create),
             new("update_task", "Update a task (fields, milestone, done)", McpToolAction.Update),
             new("delete_task", "Delete a task", McpToolAction.Delete),

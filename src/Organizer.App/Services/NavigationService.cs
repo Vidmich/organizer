@@ -83,6 +83,13 @@ public sealed class NavigationService : INavigationService
         Navigate(typeof(ArchivedProjectsPage), project, project);
     }
 
+    public void NavigateToHistory(Item item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var target = new ItemHistoryTarget(item);
+        Navigate(typeof(HistoryPage), target, target);
+    }
+
     public void NavigateToSearch(string query)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -120,6 +127,9 @@ public sealed class NavigationService : INavigationService
                     break;
                 case ArchivedProject archived:
                     NavigateToArchivedProject(archived);
+                    break;
+                case ItemHistoryTarget history:
+                    NavigateToHistory(history.Item);
                     break;
                 case SearchTarget search:
                     NavigateToSearch(search.Query);

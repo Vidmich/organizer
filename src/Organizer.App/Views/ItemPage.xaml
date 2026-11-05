@@ -251,6 +251,14 @@
                     <FontIcon FontSize="14" Glyph="&#xE712;" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem
+                                Command="{x:Bind ViewModel.ShowHistoryCommand}"
+                                Text="Show history"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(ViewModel.CanShowHistory), Mode=OneWay}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE81C;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
                             <MenuFlyoutItem Command="{x:Bind ViewModel.CopyLinkCommand}" Text="Copy link">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE71B;" />

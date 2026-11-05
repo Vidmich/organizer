@@ -385,6 +385,11 @@ public sealed partial class ListPage : Page, IFindTarget
             menu.Items.Add(new MenuFlyoutSeparator());
         }
 
+        if (row is IssueRowVm or TaskRowVm)
+        {
+            menu.Items.Add(MenuItem("Show history", "", ViewModel.ShowHistoryCommand, row));
+        }
+
         menu.Items.Add(MenuItem("Copy link", "", ViewModel.CopyLinkCommand, row));
         menu.Items.Add(MenuItem("Open file in default editor", "", ViewModel.OpenFileCommand, row));
         menu.Items.Add(MenuItem("Show in Explorer", "", ViewModel.ShowInExplorerCommand, row));

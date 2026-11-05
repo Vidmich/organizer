@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Organizer.Core.History;
 using Organizer.Core.Model;
 
 namespace Organizer.Core.Storage;
@@ -235,6 +236,23 @@ public sealed class OrganizerRepository : IOrganizerRepository
         }, ct).ConfigureAwait(false);
         Raise(new RepositoryChangedEventArgs(ChangeKind.ItemChanged, item.List?.Project, item.List, item));
         RaiseAll(derived);
+    }
+
+    public Task<IReadOnlyList<HistoryEntry>> ReadHistoryAsync(Item item, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return Locked(() => Store.ReadHistoryAsync(item, ct), ct); // not halfway through a write of the same file
+    }
+
+    public async Task RestoreVersionAsync(Item item, HistoryEntry version, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(version);
+        HistoryRestore.Apply(version.ToItem(), item);
+        using (HistoryContext.Use(HistoryContext.Source, HistoryKind.Restored))
+        {
+            await SaveItemAsync(item, ct).ConfigureAwait(false);
+        }
     }
 
     public async Task DeleteItemAsync(Item item, CancellationToken ct = default)

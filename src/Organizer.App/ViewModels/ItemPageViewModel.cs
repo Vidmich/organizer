@@ -292,8 +292,13 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
     [NotifyPropertyChangedFor(nameof(Link))]
+    [NotifyPropertyChangedFor(nameof(CanShowHistory))]
     [NotifyCanExecuteChangedFor(nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ShowHistoryCommand))]
     public partial bool IsDraft { get; private set; }
+
+    /// <summary>Issues and tasks that exist (not drafts) have a history page.</summary>
+    public bool CanShowHistory => !IsDraft && MainViewModel.HasHistory(Model);
 
     public bool IsEditable => !IsDeleted;
 
@@ -579,6 +584,10 @@ public sealed partial class ItemPageViewModel : ObservableObject, IDisposable
             ShellLauncher.RevealInExplorer(Model.FilePath);
         }
     });
+
+    /// <summary>"Show history" in the More menu: the item's versions (the page asks to save unsaved changes first).</summary>
+    [RelayCommand(CanExecute = nameof(CanShowHistory))]
+    private Task ShowHistory() => _owner.ShowHistoryAsync(Model);
 
     [RelayCommand]
     private void CopyLink() => Run("Copy link", () =>

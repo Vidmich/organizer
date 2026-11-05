@@ -170,6 +170,15 @@
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasEditActions)}" />
                             <MenuFlyoutItem
+                                Command="{x:Bind Owner.ShowHistoryCommand}"
+                                CommandParameter="{x:Bind}"
+                                Text="Show history"
+                                Visibility="{x:Bind local:BindingHelpers.VisibleWhen(HasHistory)}">
+                                <MenuFlyoutItem.Icon>
+                                    <FontIcon Glyph="&#xE81C;" />
+                                </MenuFlyoutItem.Icon>
+                            </MenuFlyoutItem>
+                            <MenuFlyoutItem
                                 Command="{x:Bind Owner.CopyLinkCommand}"
                                 CommandParameter="{x:Bind}"
                                 Text="Copy link"

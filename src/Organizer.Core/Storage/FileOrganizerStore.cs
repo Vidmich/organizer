@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Organizer.Core.History;
 using Organizer.Core.Markdown;
 using Organizer.Core.Model;
 
@@ -652,6 +653,7 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
         item.Created = now;
         item.Updated = now;
         await AddItemAsync(list, item, ct).ConfigureAwait(false);
+        await RecordHistoryAsync(list, null, item, HistoryKind.Created, HistoryContext.Source, ct: ct).ConfigureAwait(false);
         return item;
     }
 
@@ -672,6 +674,7 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             item.FilePath = current.FilePath;
         }
 
+        Item? before = KeepsHistory(list) ? ReadSavedVersion(list, item.FilePath) : null;
         item.Updated = Now();
         await WriteItemAsync(item, list, ct).ConfigureAwait(false);
 
@@ -680,6 +683,8 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             list.Items[list.Items.IndexOf(current)] = item;
             current.List = null;
         }
+
+        await RecordHistoryAsync(list, before, item, HistoryContext.EditKind, HistoryContext.Source, ct: ct).ConfigureAwait(false);
     }
 
     public Task DeleteItemAsync(Item item, CancellationToken ct = default)
@@ -695,6 +700,11 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             }
         }
 
+        if (item.List is { } list)
+        {
+            DeleteHistory(list, item.Id);
+        }
+
         Detach(item);
         return Task.CompletedTask;
     }
@@ -708,9 +718,14 @@ public sealed partial class FileOrganizerStore : IOrganizerStore
             return item;
         }
 
+        ItemList? from = item.List;
         var moved = ItemConverter.Convert(item, target.Type);
         moved.Updated = Now();
         await AddItemAsync(target, moved, ct).ConfigureAwait(false);
+        if (from is not null)
+        {
+            await MoveHistoryAsync(item, from, moved, target, ct).ConfigureAwait(false);
+        }
 
         // The content now lives in the target list, so the old file is removed permanently
         // rather than cluttering the Recycle Bin.

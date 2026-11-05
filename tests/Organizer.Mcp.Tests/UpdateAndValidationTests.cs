@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using ModelContextProtocol.Client;
 
 namespace Organizer.Mcp.Tests;
@@ -145,6 +145,38 @@ public class UpdateAndValidationTests : IClassFixture<ToolsFixture>
         (await CallForError("get_project", new { project })).Should().Contain("not found");
         (await CallForError("create_issue", new { project, list = "Bugs", title = "Another" })).Should().Contain("not found");
         (await CallForError("create_project", new { name = project })).Should().Contain("archived");
+    }
+
+    [Fact]
+    public async Task The_history_tells_changes_through_the_tools_from_the_app()
+    {
+        string project = await NewProject("history");
+        await Call("create_issue", new { project, list = "Bugs", title = "Crash", body = "Steps" });
+        await Call("update_issue", new { project, list = "Bugs", id = 1, body = "More steps" }); // right after: part of the creation
+
+        var repository = _f.Server.Repository;
+        var issue = (Organizer.Core.Model.Issue)repository.FindItem(repository.FindList(repository.FindProject(project)!, "Bugs")!, 1)!;
+        issue.Status = Organizer.Core.Model.IssueStatus.Resolved;
+        await repository.SaveItemAsync(issue);
+
+        JsonElement history = await Call("get_issue_history", new { project, list = "Bugs", id = 1 });
+        history.GetProperty("total").GetInt32().Should().Be(2);
+        JsonElement[] versions = history.GetProperty("versions").EnumerateArray().ToArray();
+        versions.Select(v => (v.GetProperty("kind").GetString(), v.GetProperty("source").GetString()))
+            .Should().Equal(("edited", "app"), ("created", "mcp"));
+        JsonElement change = versions[0].GetProperty("changes").EnumerateArray().Should().ContainSingle().Subject;
+        (change.GetProperty("field").GetString(), change.GetProperty("from").GetString(), change.GetProperty("to").GetString())
+            .Should().Be(("status", "open", "resolved"));
+        versions[0].TryGetProperty("body", out _).Should().BeFalse("bodies only come on request");
+
+        JsonElement withBodies = await Call("get_issue_history", new { project, list = "Bugs", id = 1, includeBodies = true, limit = 1, offset = 1 });
+        withBodies.GetProperty("versions").EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("body").GetString().Should().Be("More steps\n", "the body as the file had it");
+
+        await Call("create_milestone", new { project, list = "Todo", title = "Release" });
+        (await Call("get_task_history", new { project, list = "Todo", id = 1 })).GetProperty("versions").EnumerateArray()
+            .Should().ContainSingle().Which.GetProperty("kind").GetString().Should().Be("created");
+        (await CallForError("get_task_history", new { project, list = "Bugs", id = 1 })).Should().Contain("holds issues, not tasks");
     }
 
     [Fact]

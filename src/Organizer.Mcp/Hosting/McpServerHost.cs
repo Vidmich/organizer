@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
+using Organizer.Core.History;
 using Organizer.Core.Settings;
 using Organizer.Mcp.Resources;
 using Organizer.Mcp.Tools;
@@ -202,7 +203,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
                     result.Tools = result.Tools.Where(t => _policy.IsEnabled(t.Name)).ToList();
                     return result;
                 })
-                .AddCallToolFilter(next => (request, ct) =>
+                .AddCallToolFilter(next => async (request, ct) =>
                 {
                     string name = request.Params?.Name ?? "";
                     if (!_policy.IsEnabled(name))
@@ -211,7 +212,10 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
                         throw new McpException($"Tool '{name}' is switched off in Organizer (Settings ▸ MCP server ▸ Tools).");
                     }
 
-                    return next(request, ct);
+                    using (HistoryContext.Use(HistorySource.Mcp)) // the history tells these changes apart from the app's
+                    {
+                        return await next(request, ct).ConfigureAwait(false);
+                    }
                 }));
 
         WebApplication app = builder.Build();
@@ -261,6 +265,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
         "Call list_projects first to see what exists. Each kind has its own tools: list_/search_/get_/create_/update_/delete_issue (+ set_issue_status), " +
         "list_/get_/create_/update_/delete_milestone and _task (tasks may belong to a milestone), list_/get_/create_/update_/delete_note (a note list is like a file-system folder: notes are its files and list_/create_/update_/delete_note_folder manage its sub-folders, addressed by path such as 'Recipes/Sweet'), " +
         "and list_/create_/rename_/delete_issue_list, _task_list, _note_list for the lists themselves. " +
+        "get_issue_history and get_task_history (tasks and milestones) show who changed an item when and how. " +
         "search looks across everything; move_item moves any item to another list. Item bodies are Markdown.";
 
     /// <summary>Body of <c>GET /health</c>.</summary>

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Organizer.Core.Model;
@@ -36,9 +36,9 @@ public class OrganizerToolsTests : IClassFixture<ToolsFixture>
         "list_issue_lists", "create_issue_list", "rename_issue_list", "delete_issue_list",
         "list_task_lists", "create_task_list", "rename_task_list", "delete_task_list",
         "list_note_lists", "create_note_list", "rename_note_list", "delete_note_list",
-        "list_issues", "search_issues", "get_issue", "create_issue", "update_issue", "set_issue_status", "delete_issue",
+        "list_issues", "search_issues", "get_issue", "get_issue_history", "create_issue", "update_issue", "set_issue_status", "delete_issue",
         "list_milestones", "get_milestone", "create_milestone", "update_milestone", "delete_milestone",
-        "list_tasks", "get_task", "create_task", "update_task", "delete_task",
+        "list_tasks", "get_task", "get_task_history", "create_task", "update_task", "delete_task",
         "list_note_folders", "create_note_folder", "update_note_folder", "delete_note_folder",
         "list_notes", "get_note", "create_note", "update_note", "delete_note",
         "move_item", "search",

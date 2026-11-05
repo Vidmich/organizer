@@ -21,6 +21,9 @@ public interface INavigationGuard
 /// </summary>
 public sealed record ItemDraft(ItemList List, Item Template);
 
+/// <summary><see cref="INavigationService.CurrentTarget"/> (and the page parameter) while the history of <see cref="Item"/> is shown.</summary>
+public sealed record ItemHistoryTarget(Item Item);
+
 /// <summary>Marker for <see cref="INavigationService.CurrentTarget"/> while the list of archived projects is shown.</summary>
 public sealed class ArchivedProjectsTarget
 {
@@ -55,6 +58,9 @@ public interface INavigationService
 
     /// <summary>Shows one archived project: its name, when it was archived and an Unarchive button.</summary>
     void NavigateToArchivedProject(ArchivedProject project);
+
+    /// <summary>Shows the history of an issue or task: its versions, newest first, each with what changed, and Restore.</summary>
+    void NavigateToHistory(Item item);
 
     void NavigateToSettings();
 

@@ -1,3 +1,4 @@
+using Organizer.Core.History;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 
@@ -175,6 +176,36 @@ public sealed record ItemInfo
 
 /// <summary>Page of items returned by the list_* tools; <see cref="List"/> is null when the page spans every list of the project.</summary>
 public sealed record ItemPage(string Project, string? List, string Kind, int Total, int Offset, int Limit, IReadOnlyList<ItemInfo> Items);
+
+/// <summary>The history of an issue or task, newest first, cut to one page.</summary>
+public sealed record HistoryPage(string Project, string List, int Id, string Title, int Total, int Offset, int Limit, IReadOnlyList<HistoryEntryInfo> Versions);
+
+/// <summary>
+/// One version: when, by whom (app, mcp, outside, unknown), what kind of change (created, edited,
+/// moved, restored, recorded) and which fields changed. <see cref="Unrecorded"/> marks the current
+/// state of an item whose file changed while Organizer did not see it.
+/// </summary>
+public sealed record HistoryEntryInfo(
+    DateTimeOffset At,
+    string Source,
+    string Kind,
+    IReadOnlyList<FieldChangeInfo> Changes,
+    bool BodyChanged,
+    bool? Unrecorded,
+    string? Body)
+{
+    public static HistoryEntryInfo From(HistoryEntry entry, bool includeBody) => new(
+        entry.At,
+        EnumNames.ToName(entry.Source),
+        EnumNames.ToName(entry.Kind),
+        entry.Changes.Select(c => new FieldChangeInfo(c.Field, c.From, c.To)).ToArray(),
+        entry.BodyChanged,
+        entry.IsUnrecorded ? true : null,
+        includeBody ? entry.ToItem().Body : null);
+}
+
+/// <summary>A field that changed, from and to the values the file uses (null: no value).</summary>
+public sealed record FieldChangeInfo(string Field, string? From, string? To);
 
 /// <summary>Result of a delete.</summary>
 public sealed record OkResult(bool Ok, string Message);

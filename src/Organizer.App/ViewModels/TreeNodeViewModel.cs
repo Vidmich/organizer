@@ -146,6 +146,9 @@ public abstract partial class TreeNodeViewModel : ObservableObject, IExpandableN
 
     public virtual bool HasTags => false;
 
+    /// <summary>True for issue and task nodes: their context menu has "Show history".</summary>
+    public virtual bool HasHistory => false;
+
     /// <summary>"#12" at the right of an item's row (empty elsewhere, and for an item without a title).</summary>
     public virtual string IdText => "";
 
