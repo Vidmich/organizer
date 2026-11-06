@@ -121,9 +121,10 @@
                             Text="{x:Bind CountText, Mode=OneWay}" />
                     </Border>
                 </Grid>
+                <!--  Wider on the right: the scroll bar is drawn over the cards and would cover their numbers  -->
                 <ListView
                     Grid.Row="1"
-                    Padding="6,0,6,6"
+                    Padding="6,0,14,6"
                     CanDragItems="True"
                     DoubleTapped="RowsView_DoubleTapped"
                     DragItemsCompleted="RowsView_DragItemsCompleted"

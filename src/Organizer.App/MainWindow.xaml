@@ -207,7 +207,8 @@
                             </MenuFlyoutItem>
                         </MenuFlyout>
                     </TreeViewItem.ContextFlyout>
-                    <Grid ColumnSpacing="8">
+                    <!--  Right margin: room for the scroll bar, which is drawn over the rows, so it does not cover the numbers  -->
+                    <Grid Margin="0,0,14,0" ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
