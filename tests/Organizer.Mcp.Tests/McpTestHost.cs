@@ -70,7 +70,11 @@ public sealed class McpTestHost : IAsyncDisposable
 
     public Task<McpClient> ConnectAsync(string? protocolVersion = null) => ConnectAsync(Port, protocolVersion);
 
-    public static Task<McpClient> ConnectAsync(int port, string? protocolVersion = null)
+    /// <summary>A client that can be asked questions (elicitation); <paramref name="answer"/> plays the user.</summary>
+    public Task<McpClient> ConnectAsync(Func<ElicitRequestParams?, ElicitResult> answer, string? protocolVersion = null) =>
+        ConnectAsync(Port, protocolVersion, answer);
+
+    public static Task<McpClient> ConnectAsync(int port, string? protocolVersion = null, Func<ElicitRequestParams?, ElicitResult>? answer = null)
     {
         var transport = new HttpClientTransport(new HttpClientTransportOptions
         {
@@ -82,6 +86,11 @@ public sealed class McpTestHost : IAsyncDisposable
         if (protocolVersion is not null)
         {
             options.ProtocolVersion = protocolVersion;
+        }
+
+        if (answer is not null)
+        {
+            options.Handlers = new McpClientHandlers { ElicitationHandler = (request, _) => ValueTask.FromResult(answer(request)) };
         }
 
         return McpClient.CreateAsync(transport, options);

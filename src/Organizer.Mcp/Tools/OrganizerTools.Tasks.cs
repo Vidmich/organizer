@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
@@ -100,13 +101,14 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_milestone", Title = "Delete milestone", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a milestone (its file goes to the Recycle Bin); the tasks assigned to it become unscheduled.")]
+    [Description("Deletes a milestone (its file goes to the Recycle Bin); the tasks assigned to it become unscheduled." + ConfirmNote)]
     public Task<OkResult> DeleteMilestone(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the task list.")] string list,
         [Description("Id of the milestone within the list.")] int id,
         CancellationToken ct = default) =>
-        DeleteItemAsync(TaskOf(Repository(), project, list, id, milestone: true), ct);
+        DeleteItemAsync(context, TaskOf(Repository(), project, list, id, milestone: true), ct);
 
     // ---------------------------------------------------------------- tasks
 
@@ -222,13 +224,14 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_task", Title = "Delete task", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a task (its file goes to the Recycle Bin).")]
+    [Description("Deletes a task (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteTask(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the task list.")] string list,
         [Description("Id of the task within the list.")] int id,
         CancellationToken ct = default) =>
-        DeleteItemAsync(TaskOf(Repository(), project, list, id, milestone: false), ct);
+        DeleteItemAsync(context, TaskOf(Repository(), project, list, id, milestone: false), ct);
 
     // ---------------------------------------------------------------- shared
 

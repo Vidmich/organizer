@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
@@ -115,13 +116,14 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_note", Title = "Delete note", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a note (its file goes to the Recycle Bin).")]
+    [Description("Deletes a note (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteNote(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the note list.")] string list,
         [Description("Id of the note within the list.")] int id,
         CancellationToken ct = default) =>
-        DeleteItemAsync(NoteOf(Repository(), project, list, id), ct);
+        DeleteItemAsync(context, NoteOf(Repository(), project, list, id), ct);
 
     // ---------------------------------------------------------------- folders
 
@@ -205,21 +207,28 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_note_folder", Title = "Delete note folder", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a folder with every note and sub-folder in it (the directory goes to the Recycle Bin). Requires confirm: true.")]
+    [Description("Deletes a folder with every note and sub-folder in it (the directory goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public async Task<OkResult> DeleteNoteFolder(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the note list.")] string list,
         [Description("Path of the folder inside the list, e.g. 'Recipes/Sweet'.")] string path,
-        [Description("Must be true to confirm the deletion.")] bool confirm = false,
+        [Description("Must be true to confirm the deletion when the client cannot ask the user.")] bool confirm = false,
         CancellationToken ct = default)
     {
         IOrganizerRepository repository = Repository();
         ItemList owner = ListOf(repository, project, list, ListType.Notes);
         NoteFolder folder = FolderOf(owner, path);
         int notes = folder.AllItems().Count();
-        if (!confirm)
+        int subfolders = folder.Descendants().Count();
+        string? declined = ConfirmDeletion(
+            context,
+            $"Delete folder '{folder.RelativePath}' of '{owner}' with {Plural(notes, "note")} and {Plural(subfolders, "sub-folder")}? It goes to the Recycle Bin.",
+            confirm,
+            $"Deleting folder '{folder.RelativePath}' removes {notes} note(s) and {subfolders} sub-folder(s); call again with confirm: true.");
+        if (declined is not null)
         {
-            throw new McpException($"Deleting folder '{folder.RelativePath}' removes {notes} note(s) and {folder.Descendants().Count()} sub-folder(s); call again with confirm: true.");
+            return new OkResult(false, declined);
         }
 
         await Run(() => repository.DeleteFolderAsync(folder, ct)).ConfigureAwait(false);

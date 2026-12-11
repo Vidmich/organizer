@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
@@ -74,17 +75,30 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_project", Title = "Delete project", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a project with all of its lists and items (the folder goes to the Recycle Bin). Requires confirm: true. The default project 'No project' cannot be deleted.")]
+    [Description("Deletes a project with all of its lists and items (the folder goes to the Recycle Bin). The default project 'No project' cannot be deleted." +
+                 ConfirmNote + " Otherwise requires confirm: true.")]
     public async Task<OkResult> DeleteProject(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project to delete.")] string project,
-        [Description("Must be true to confirm the deletion.")] bool confirm = false,
+        [Description("Must be true to confirm the deletion when the client cannot ask the user.")] bool confirm = false,
         CancellationToken ct = default)
     {
         IOrganizerRepository repository = Repository();
         Project target = ProjectOf(repository, project);
-        if (!confirm)
+        if (target.IsDefault)
         {
-            throw new McpException($"Pass confirm: true to delete project '{target.Name}' with all of its lists and items.");
+            throw new McpException($"The default project '{target.Name}' cannot be deleted.");
+        }
+
+        int items = target.Lists.ToArray().Sum(l => l.Items.Count);
+        string? declined = ConfirmDeletion(
+            context,
+            $"Delete project '{target.Name}' with its {Plural(target.Lists.Count, "list")} and {Plural(items, "item")}? The folder goes to the Recycle Bin.",
+            confirm,
+            $"Pass confirm: true to delete project '{target.Name}' with all of its lists and items.");
+        if (declined is not null)
+        {
+            return new OkResult(false, declined);
         }
 
         await Run(() => repository.DeleteProjectAsync(target, ct)).ConfigureAwait(false);

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
@@ -170,13 +171,14 @@ public sealed partial class OrganizerTools
     }
 
     [McpServerTool(Name = "delete_issue", Title = "Delete issue", Destructive = true, OpenWorld = false)]
-    [Description("Deletes an issue (its file goes to the Recycle Bin).")]
+    [Description("Deletes an issue (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteIssue(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the issue list.")] string list,
         [Description("Id of the issue within the list.")] int id,
         CancellationToken ct = default) =>
-        DeleteItemAsync(IssueOf(Repository(), project, list, id), ct);
+        DeleteItemAsync(context, IssueOf(Repository(), project, list, id), ct);
 
     // ---------------------------------------------------------------- shared
 
@@ -205,10 +207,27 @@ public sealed partial class OrganizerTools
         return issues;
     }
 
-    private async Task<OkResult> DeleteItemAsync(Item item, CancellationToken ct)
+    /// <summary>Deletes an issue, task, milestone or note after the user confirmed it (when the client can ask; see <see cref="ConfirmDeletion"/>).</summary>
+    private async Task<OkResult> DeleteItemAsync(RequestContext<CallToolRequestParams> context, Item item, CancellationToken ct)
     {
         IOrganizerRepository repository = Repository();
-        string description = $"{ItemInfo.KindOf(item)} {item} in {item.List}";
+        string kind = ItemInfo.KindOf(item);
+        string description = $"{kind} {item} in {item.List}";
+        int tasks = item is TaskItem { IsMilestone: true } && item.List is { } owner
+            ? owner.Items.ToArray().Count(i => i.ParentId == item.Id)
+            : 0;
+        string title = item.Title.Length == 0 ? "" : $" '{item.Title}'";
+        string? declined = ConfirmDeletion(
+            context,
+            $"Delete {kind} #{item.Id}{title} in '{item.List}'? Its file goes to the Recycle Bin."
+                + (tasks > 0 ? $" Its {Plural(tasks, "task")} become unscheduled." : ""),
+            confirm: true,
+            needsConfirm: null);
+        if (declined is not null)
+        {
+            return new OkResult(false, declined);
+        }
+
         await Run(() => repository.DeleteItemAsync(item, ct)).ConfigureAwait(false);
         _logger.LogInformation("MCP deleted {Item}", description);
         return new OkResult(true, $"Deleted {description}.");

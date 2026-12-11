@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
@@ -36,13 +37,14 @@ public sealed partial class OrganizerTools
         RenameListAsync(project, list, newName, ListType.Issues, ct);
 
     [McpServerTool(Name = "delete_issue_list", Title = "Delete issue list", Destructive = true, OpenWorld = false)]
-    [Description("Deletes an issue list with all of its issues (the folder goes to the Recycle Bin). Requires confirm: true.")]
+    [Description("Deletes an issue list with all of its issues (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteIssueList(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the list to delete.")] string list,
-        [Description("Must be true to confirm the deletion.")] bool confirm = false,
+        [Description("Must be true to confirm the deletion when the client cannot ask the user.")] bool confirm = false,
         CancellationToken ct = default) =>
-        DeleteListAsync(project, list, ListType.Issues, confirm, ct);
+        DeleteListAsync(context, project, list, ListType.Issues, confirm, ct);
 
     // ---------------------------------------------------------------- task lists
 
@@ -70,13 +72,14 @@ public sealed partial class OrganizerTools
         RenameListAsync(project, list, newName, ListType.Tasks, ct);
 
     [McpServerTool(Name = "delete_task_list", Title = "Delete task list", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a task list with all of its tasks and milestones (the folder goes to the Recycle Bin). Requires confirm: true.")]
+    [Description("Deletes a task list with all of its tasks and milestones (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteTaskList(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the list to delete.")] string list,
-        [Description("Must be true to confirm the deletion.")] bool confirm = false,
+        [Description("Must be true to confirm the deletion when the client cannot ask the user.")] bool confirm = false,
         CancellationToken ct = default) =>
-        DeleteListAsync(project, list, ListType.Tasks, confirm, ct);
+        DeleteListAsync(context, project, list, ListType.Tasks, confirm, ct);
 
     // ---------------------------------------------------------------- note lists
 
@@ -104,13 +107,14 @@ public sealed partial class OrganizerTools
         RenameListAsync(project, list, newName, ListType.Notes, ct);
 
     [McpServerTool(Name = "delete_note_list", Title = "Delete note list", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a note list with all of its notes (the folder goes to the Recycle Bin). Requires confirm: true.")]
+    [Description("Deletes a note list with all of its notes (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteNoteList(
+        RequestContext<CallToolRequestParams> context,
         [Description("Name of the project.")] string project,
         [Description("Name of the list to delete.")] string list,
-        [Description("Must be true to confirm the deletion.")] bool confirm = false,
+        [Description("Must be true to confirm the deletion when the client cannot ask the user.")] bool confirm = false,
         CancellationToken ct = default) =>
-        DeleteListAsync(project, list, ListType.Notes, confirm, ct);
+        DeleteListAsync(context, project, list, ListType.Notes, confirm, ct);
 
     // ---------------------------------------------------------------- shared
 
@@ -139,13 +143,18 @@ public sealed partial class OrganizerTools
         return ListInfo.From(list);
     }
 
-    private async Task<OkResult> DeleteListAsync(string project, string name, ListType type, bool confirm, CancellationToken ct)
+    private async Task<OkResult> DeleteListAsync(RequestContext<CallToolRequestParams> context, string project, string name, ListType type, bool confirm, CancellationToken ct)
     {
         IOrganizerRepository repository = Repository();
         ItemList list = ListOf(repository, project, name, type);
-        if (!confirm)
+        string? declined = ConfirmDeletion(
+            context,
+            $"Delete the {EnumNames.ToName(type)[..^1]} list '{list}' with its {Plural(list.Items.Count, "item")}? The folder goes to the Recycle Bin.",
+            confirm,
+            $"Pass confirm: true to delete list '{list}' with all of its items.");
+        if (declined is not null)
         {
-            throw new McpException($"Pass confirm: true to delete list '{list}' with all of its items.");
+            return new OkResult(false, declined);
         }
 
         await Run(() => repository.DeleteListAsync(list, ct)).ConfigureAwait(false);
