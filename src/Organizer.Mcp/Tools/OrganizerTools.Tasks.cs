@@ -18,7 +18,7 @@ public sealed partial class OrganizerTools
 {
     // ---------------------------------------------------------------- milestones
 
-    [McpServerTool(Name = "list_milestones", Title = "List milestones", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_milestones", Title = "List milestones", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the milestones of a project — of one task list, or of every task list when list is omitted — with their task counts (taskCount, doneTaskCount), in display order. A milestone with tasks is done exactly when all of its tasks are done.")]
     public ItemPage ListMilestones(
         [Description("Name of the project.")] string project,
@@ -39,7 +39,7 @@ public sealed partial class OrganizerTools
     }
 
     [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
-    [McpServerTool(Name = "get_milestone", Title = "Get milestone", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_milestone", Title = "Get milestone", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one milestone with its fields, task counts, Markdown body and file path. Use list_tasks with milestone: id for its tasks.")]
     public ItemInfo GetMilestone(
         [Description("Name of the project.")] string project,
@@ -47,7 +47,7 @@ public sealed partial class OrganizerTools
         [Description("Id of the milestone within the list.")] int id) =>
         ItemInfo.From(TaskOf(Repository(), project, list, id, milestone: true), includeBody: true, includePath: true);
 
-    [McpServerTool(Name = "create_milestone", Title = "Create milestone", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_milestone", Title = "Create milestone", Destructive = false, OpenWorld = false)]
     [Description("Creates a milestone at the end of a task list and returns it with its new id. Tasks are assigned to it with create_task / update_task (milestone: id).")]
     public async Task<ItemInfo> CreateMilestone(
         [Description("Name of the project.")] string project,
@@ -76,7 +76,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(item, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "update_milestone", Title = "Update milestone", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "update_milestone", Title = "Update milestone", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes the given fields of a milestone and leaves the others untouched.")]
     public async Task<ItemInfo> UpdateMilestone(
         [Description("Name of the project.")] string project,
@@ -103,7 +103,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(milestone, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "delete_milestone", Title = "Delete milestone", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_milestone", Title = "Delete milestone", Destructive = true, OpenWorld = false)]
     [Description("Deletes a milestone (its file goes to the Recycle Bin); the tasks assigned to it become unscheduled." + ConfirmNote)]
     public Task<OkResult> DeleteMilestone(
         RequestContext<CallToolRequestParams> context,
@@ -115,7 +115,7 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- tasks
 
-    [McpServerTool(Name = "list_tasks", Title = "List tasks", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_tasks", Title = "List tasks", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the tasks of a project — of one task list, or of every task list when list is omitted — in display order, optionally filtered by milestone and fields, as a page. Milestones themselves are listed by list_milestones.")]
     public ItemPage ListTasks(
         [Description("Name of the project.")] string project,
@@ -159,7 +159,7 @@ public sealed partial class OrganizerTools
     }
 
     [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
-    [McpServerTool(Name = "get_task", Title = "Get task", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_task", Title = "Get task", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one task with all of its fields (parent = its milestone), its Markdown body and the path of its file.")]
     public ItemInfo GetTask(
         [Description("Name of the project.")] string project,
@@ -167,7 +167,7 @@ public sealed partial class OrganizerTools
         [Description("Id of the task within the list.")] int id) =>
         ItemInfo.From(TaskOf(Repository(), project, list, id, milestone: false), includeBody: true, includePath: true);
 
-    [McpServerTool(Name = "create_task", Title = "Create task", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_task", Title = "Create task", Destructive = false, OpenWorld = false)]
     [Description("Creates a task at the end of a task list, optionally inside a milestone, and returns it with its new id.")]
     public async Task<ItemInfo> CreateTask(
         [Description("Name of the project.")] string project,
@@ -199,7 +199,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(item, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "update_task", Title = "Update task", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "update_task", Title = "Update task", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes the given fields of a task and leaves the others untouched; milestone: 0 makes it unscheduled.")]
     public async Task<ItemInfo> UpdateTask(
         [Description("Name of the project.")] string project,
@@ -227,7 +227,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(task, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "delete_task", Title = "Delete task", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_task", Title = "Delete task", Destructive = true, OpenWorld = false)]
     [Description("Deletes a task (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteTask(
         RequestContext<CallToolRequestParams> context,

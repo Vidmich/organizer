@@ -11,7 +11,7 @@ public sealed partial class OrganizerTools
 {
     private const int DefaultHistoryLimit = 20;
 
-    [McpServerTool(Name = "get_issue_history", Title = "Get issue history", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_issue_history", Title = "Get issue history", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns the history of an issue, newest first, as a page: when each version was made, by whom (app, mcp, outside = the file was edited " +
                  "outside Organizer, unknown = the version the issue had when history began), what kind of change it was (created, edited, moved, restored, recorded) " +
                  "and which fields changed from what to what. Bodies of the versions are left out unless includeBodies is true.")]
@@ -28,7 +28,7 @@ public sealed partial class OrganizerTools
         return HistoryOf(repository, IssueOf(repository, project, list, id), includeBodies, limit, offset, ct);
     }
 
-    [McpServerTool(Name = "get_task_history", Title = "Get task history", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_task_history", Title = "Get task history", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns the history of a task or a milestone, newest first, as a page: when each version was made, by whom (app, mcp, outside = the file was edited " +
                  "outside Organizer, unknown = the version the task had when history began), what kind of change it was (created, edited, moved, restored, recorded) " +
                  "and which fields changed from what to what. Bodies of the versions are left out unless includeBodies is true.")]

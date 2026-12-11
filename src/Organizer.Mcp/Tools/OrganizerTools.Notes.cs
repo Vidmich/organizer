@@ -17,7 +17,7 @@ public sealed partial class OrganizerTools
 {
     // ---------------------------------------------------------------- notes
 
-    [McpServerTool(Name = "list_notes", Title = "List notes", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_notes", Title = "List notes", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the notes of a project — of one note list, or of every note list when list is omitted — as a page: the notes at the top level first, then folder by folder (folder says where each note is). " +
                  "folder restricts to one folder ('/' = the top level only; 'Recipes/Sweet' = that folder), with recursive also the folders below it. Bodies are left out unless includeBody is true.")]
     public ItemPage ListNotes(
@@ -42,7 +42,7 @@ public sealed partial class OrganizerTools
         return Page(notes, project.Trim(), list?.Trim(), "note", includeBody, limit, offset);
     }
 
-    [McpServerTool(Name = "get_note", Title = "Get note", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_note", Title = "Get note", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one note with its fields (folder = the path of the folder it sits in, absent at the top level), its Markdown body and the path of its file.")]
     public ItemInfo GetNote(
         [Description("Name of the project.")] string project,
@@ -50,7 +50,7 @@ public sealed partial class OrganizerTools
         [Description("Id of the note within the list.")] int id) =>
         ItemInfo.From(NoteOf(Repository(), project, list, id), includeBody: true, includePath: true);
 
-    [McpServerTool(Name = "create_note", Title = "Create note", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_note", Title = "Create note", Destructive = false, OpenWorld = false)]
     [Description("Creates a note at the end of a note list, at its top level or inside one of its folders, and returns it with its new id.")]
     public async Task<ItemInfo> CreateNote(
         [Description("Name of the project.")] string project,
@@ -76,7 +76,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(item, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "update_note", Title = "Update note", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "update_note", Title = "Update note", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes the given fields of a note and leaves the others untouched; folder moves it into another folder of its list ('/' = the top level).")]
     public async Task<ItemInfo> UpdateNote(
         [Description("Name of the project.")] string project,
@@ -115,7 +115,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(note, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "delete_note", Title = "Delete note", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_note", Title = "Delete note", Destructive = true, OpenWorld = false)]
     [Description("Deletes a note (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteNote(
         RequestContext<CallToolRequestParams> context,
@@ -127,7 +127,7 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- folders
 
-    [McpServerTool(Name = "list_note_folders", Title = "List note folders", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_note_folders", Title = "List note folders", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the folders of a note list, every level, parents before their sub-folders (path, name, parent, counts, description).")]
     public IReadOnlyList<FolderInfo> ListNoteFolders(
         [Description("Name of the project.")] string project,
@@ -137,7 +137,7 @@ public sealed partial class OrganizerTools
         return owner.AllFolders().Select(FolderInfo.From).ToArray();
     }
 
-    [McpServerTool(Name = "create_note_folder", Title = "Create note folder", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_note_folder", Title = "Create note folder", Destructive = false, OpenWorld = false)]
     [Description("Creates a folder in a note list: a directory inside the list folder. The path names the new folder and, before the last '/', the existing folder it goes into ('Recipes/Sweet' creates 'Sweet' inside 'Recipes').")]
     public async Task<FolderInfo> CreateNoteFolder(
         [Description("Name of the project.")] string project,
@@ -160,7 +160,7 @@ public sealed partial class OrganizerTools
         return FolderInfo.From(folder);
     }
 
-    [McpServerTool(Name = "update_note_folder", Title = "Update note folder", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "update_note_folder", Title = "Update note folder", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Renames a folder, moves it under another folder of the same list ('/' = the top level) and/or replaces its description; omitted fields stay as they are. The notes and sub-folders inside move with it.")]
     public async Task<FolderInfo> UpdateNoteFolder(
         [Description("Name of the project.")] string project,
@@ -206,7 +206,7 @@ public sealed partial class OrganizerTools
         return FolderInfo.From(folder);
     }
 
-    [McpServerTool(Name = "delete_note_folder", Title = "Delete note folder", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_note_folder", Title = "Delete note folder", Destructive = true, OpenWorld = false)]
     [Description("Deletes a folder with every note and sub-folder in it (the directory goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public async Task<OkResult> DeleteNoteFolder(
         RequestContext<CallToolRequestParams> context,

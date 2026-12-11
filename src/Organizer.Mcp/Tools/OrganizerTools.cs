@@ -37,18 +37,18 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- projects
 
-    [McpServerTool(Name = "list_projects", Title = "List projects", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_projects", Title = "List projects", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists every project with its lists (name, type, item count, open count). The default project 'No project' comes first.")]
     public IReadOnlyList<ProjectInfo> ListProjects() =>
         Repository().Projects.Select(ProjectInfo.From).ToArray();
 
-    [McpServerTool(Name = "get_project", Title = "Get project", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_project", Title = "Get project", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one project: description, creation date, folder and its lists with counts.")]
     public ProjectInfo GetProject(
         [Description("Name of the project.")] string project) =>
         ProjectInfo.From(ProjectOf(Repository(), project));
 
-    [McpServerTool(Name = "create_project", Title = "Create project", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_project", Title = "Create project", Destructive = false, OpenWorld = false)]
     [Description("Creates a project with one issue list, one task list and one note list, named Issues, Tasks and Notes. The name becomes a folder name, so it must not contain characters such as / \\ : * ? \" < > |.")]
     public async Task<ProjectInfo> CreateProject(
         [Description("Name of the new project.")] string name,
@@ -60,7 +60,7 @@ public sealed partial class OrganizerTools
         return ProjectInfo.From(project);
     }
 
-    [McpServerTool(Name = "rename_project", Title = "Rename project", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "rename_project", Title = "Rename project", Destructive = false, OpenWorld = false)]
     [Description("Renames a project (and its folder). The default project 'No project' cannot be renamed.")]
     public async Task<ProjectInfo> RenameProject(
         [Description("Current name of the project.")] string project,
@@ -74,7 +74,7 @@ public sealed partial class OrganizerTools
         return ProjectInfo.From(target);
     }
 
-    [McpServerTool(Name = "delete_project", Title = "Delete project", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_project", Title = "Delete project", Destructive = true, OpenWorld = false)]
     [Description("Deletes a project with all of its lists and items (the folder goes to the Recycle Bin). The default project 'No project' cannot be deleted." +
                  ConfirmNote + " Otherwise requires confirm: true.")]
     public async Task<OkResult> DeleteProject(
@@ -108,7 +108,7 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- across kinds
 
-    [McpServerTool(Name = "move_item", Title = "Move item", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "move_item", Title = "Move item", Destructive = false, OpenWorld = false)]
     [Description("Moves an issue, task, milestone or note to another list, possibly in another project. The item gets a new id in the target list and is converted when the list types differ (fields that do not exist there are dropped; milestone and parent links are not carried over).")]
     public async Task<ItemInfo> MoveItem(
         [Description("Name of the project.")] string project,
@@ -131,7 +131,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(moved, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "search", Title = "Search everywhere", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "search", Title = "Search everywhere", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds items of every kind whose title, labels, tags or body contain every word of the query (case-insensitive; \"quoted words\" form one term; '#12' matches an id). " +
                  "The query may carry filters: project:name, type:issues|tasks|notes, status:open|in-progress|resolved|closed|archived, priority:low|medium|high|critical, label:name, is:open|done. " +
                  "Hits are ranked title > labels > body, then newest first, and carry a snippet of the body around the first match. For issues with field filters see search_issues.")]

@@ -133,7 +133,7 @@ public sealed class McpTestHost : IAsyncDisposable
         TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
     };
 
-    private static IReadOnlyDictionary<string, object?>? ToArguments(object? args)
+    internal static IReadOnlyDictionary<string, object?>? ToArguments(object? args)
     {
         if (args is null)
         {

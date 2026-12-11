@@ -14,7 +14,7 @@ namespace Organizer.Mcp.Tools;
 /// <summary>Issues: list, search, get, create, update, set status, delete. The status change is its own tool so it can be permitted separately.</summary>
 public sealed partial class OrganizerTools
 {
-    [McpServerTool(Name = "list_issues", Title = "List issues", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_issues", Title = "List issues", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the issues of a project — of one issue list, or of every issue list when list is omitted — in display order, optionally filtered, as a page (total, offset, limit, items). Bodies are left out unless includeBody is true.")]
     public ItemPage ListIssues(
         [Description("Name of the project.")] string project,
@@ -33,7 +33,7 @@ public sealed partial class OrganizerTools
         return Page(issues, project.Trim(), list?.Trim(), "issue", includeBody, limit, offset);
     }
 
-    [McpServerTool(Name = "search_issues", Title = "Search issues", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "search_issues", Title = "Search issues", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Finds issues of a project (optionally of one issue list) by text and fields: every word of text must occur in the title, body, labels or tags; " +
                  "title / body restrict words to that field; status, priority, label and tag filter exactly. Filters combine with AND. Results come in display order with bodies left out unless includeBody is true.")]
     public ItemPage SearchIssues(
@@ -73,7 +73,7 @@ public sealed partial class OrganizerTools
     }
 
     [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
-    [McpServerTool(Name = "get_issue", Title = "Get issue", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "get_issue", Title = "Get issue", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one issue with all of its fields, its Markdown body and the path of its file.")]
     public ItemInfo GetIssue(
         [Description("Name of the project.")] string project,
@@ -81,7 +81,7 @@ public sealed partial class OrganizerTools
         [Description("Id of the issue within the list.")] int id) =>
         ItemInfo.From(IssueOf(Repository(), project, list, id), includeBody: true, includePath: true);
 
-    [McpServerTool(Name = "create_issue", Title = "Create issue", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_issue", Title = "Create issue", Destructive = false, OpenWorld = false)]
     [Description("Creates an issue at the end of an issue list and returns it with its new id.")]
     public async Task<ItemInfo> CreateIssue(
         [Description("Name of the project.")] string project,
@@ -111,7 +111,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(item, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "update_issue", Title = "Update issue", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "update_issue", Title = "Update issue", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes the given fields of an issue and leaves the others untouched (the status is changed with set_issue_status).")]
     public async Task<ItemInfo> UpdateIssue(
         [Description("Name of the project.")] string project,
@@ -156,7 +156,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(issue, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "set_issue_status", Title = "Set issue status", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "set_issue_status", Title = "Set issue status", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Sets the status of an issue: planned, open, in-progress, resolved, closed or archived (archived issues are put away: hidden in the app unless asked for).")]
     public async Task<ItemInfo> SetIssueStatus(
         [Description("Name of the project.")] string project,
@@ -173,7 +173,7 @@ public sealed partial class OrganizerTools
         return ItemInfo.From(issue, includeBody: false, includePath: true);
     }
 
-    [McpServerTool(Name = "delete_issue", Title = "Delete issue", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_issue", Title = "Delete issue", Destructive = true, OpenWorld = false)]
     [Description("Deletes an issue (its file goes to the Recycle Bin)." + ConfirmNote)]
     public Task<OkResult> DeleteIssue(
         RequestContext<CallToolRequestParams> context,

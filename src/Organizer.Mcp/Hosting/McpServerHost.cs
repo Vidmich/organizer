@@ -218,6 +218,14 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
                         .OrderBy(t => McpToolCatalog.IndexOf(t.Name))
                         .ThenBy(t => t.Name, StringComparer.Ordinal)
                         .ToList();
+                    foreach (Tool tool in result.Tools)
+                    {
+                        if (tool.OutputSchema is { } schema)
+                        {
+                            tool.OutputSchema = OutputSchemas.AllowOmittedNulls(schema); // empty fields are left out
+                        }
+                    }
+
                     result.TimeToLive = ToolListTimeToLive;
                     result.CacheScope = CacheScope.Public;
                     return result;

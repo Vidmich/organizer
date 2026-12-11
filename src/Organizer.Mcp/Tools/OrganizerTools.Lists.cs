@@ -13,13 +13,13 @@ public sealed partial class OrganizerTools
 {
     // ---------------------------------------------------------------- issue lists
 
-    [McpServerTool(Name = "list_issue_lists", Title = "List issue lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_issue_lists", Title = "List issue lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the issue lists of a project with their item and open counts.")]
     public IReadOnlyList<ListInfo> ListIssueLists(
         [Description("Name of the project.")] string project) =>
         ListsOfKind(project, ListType.Issues);
 
-    [McpServerTool(Name = "create_issue_list", Title = "Create issue list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_issue_list", Title = "Create issue list", Destructive = false, OpenWorld = false)]
     [Description("Creates an empty issue list in a project. The name becomes a folder name.")]
     public Task<ListInfo> CreateIssueList(
         [Description("Name of the project.")] string project,
@@ -27,7 +27,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         CreateListAsync(project, name, ListType.Issues, ct);
 
-    [McpServerTool(Name = "rename_issue_list", Title = "Rename issue list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "rename_issue_list", Title = "Rename issue list", Destructive = false, OpenWorld = false)]
     [Description("Renames an issue list (and its folder).")]
     public Task<ListInfo> RenameIssueList(
         [Description("Name of the project.")] string project,
@@ -36,7 +36,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         RenameListAsync(project, list, newName, ListType.Issues, ct);
 
-    [McpServerTool(Name = "delete_issue_list", Title = "Delete issue list", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_issue_list", Title = "Delete issue list", Destructive = true, OpenWorld = false)]
     [Description("Deletes an issue list with all of its issues (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteIssueList(
         RequestContext<CallToolRequestParams> context,
@@ -48,13 +48,13 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- task lists
 
-    [McpServerTool(Name = "list_task_lists", Title = "List task lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_task_lists", Title = "List task lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the task lists of a project with their item and open counts (milestones live in task lists too).")]
     public IReadOnlyList<ListInfo> ListTaskLists(
         [Description("Name of the project.")] string project) =>
         ListsOfKind(project, ListType.Tasks);
 
-    [McpServerTool(Name = "create_task_list", Title = "Create task list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_task_list", Title = "Create task list", Destructive = false, OpenWorld = false)]
     [Description("Creates an empty task list in a project. The name becomes a folder name.")]
     public Task<ListInfo> CreateTaskList(
         [Description("Name of the project.")] string project,
@@ -62,7 +62,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         CreateListAsync(project, name, ListType.Tasks, ct);
 
-    [McpServerTool(Name = "rename_task_list", Title = "Rename task list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "rename_task_list", Title = "Rename task list", Destructive = false, OpenWorld = false)]
     [Description("Renames a task list (and its folder).")]
     public Task<ListInfo> RenameTaskList(
         [Description("Name of the project.")] string project,
@@ -71,7 +71,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         RenameListAsync(project, list, newName, ListType.Tasks, ct);
 
-    [McpServerTool(Name = "delete_task_list", Title = "Delete task list", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_task_list", Title = "Delete task list", Destructive = true, OpenWorld = false)]
     [Description("Deletes a task list with all of its tasks and milestones (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteTaskList(
         RequestContext<CallToolRequestParams> context,
@@ -83,13 +83,13 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- note lists
 
-    [McpServerTool(Name = "list_note_lists", Title = "List note lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "list_note_lists", Title = "List note lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the note lists of a project with their item counts.")]
     public IReadOnlyList<ListInfo> ListNoteLists(
         [Description("Name of the project.")] string project) =>
         ListsOfKind(project, ListType.Notes);
 
-    [McpServerTool(Name = "create_note_list", Title = "Create note list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "create_note_list", Title = "Create note list", Destructive = false, OpenWorld = false)]
     [Description("Creates an empty note list in a project. The name becomes a folder name.")]
     public Task<ListInfo> CreateNoteList(
         [Description("Name of the project.")] string project,
@@ -97,7 +97,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         CreateListAsync(project, name, ListType.Notes, ct);
 
-    [McpServerTool(Name = "rename_note_list", Title = "Rename note list", Destructive = false, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "rename_note_list", Title = "Rename note list", Destructive = false, OpenWorld = false)]
     [Description("Renames a note list (and its folder).")]
     public Task<ListInfo> RenameNoteList(
         [Description("Name of the project.")] string project,
@@ -106,7 +106,7 @@ public sealed partial class OrganizerTools
         CancellationToken ct) =>
         RenameListAsync(project, list, newName, ListType.Notes, ct);
 
-    [McpServerTool(Name = "delete_note_list", Title = "Delete note list", Destructive = true, OpenWorld = false)]
+    [McpServerTool(UseStructuredContent = true, Name = "delete_note_list", Title = "Delete note list", Destructive = true, OpenWorld = false)]
     [Description("Deletes a note list with all of its notes (the folder goes to the Recycle Bin)." + ConfirmNote + " Otherwise requires confirm: true.")]
     public Task<OkResult> DeleteNoteList(
         RequestContext<CallToolRequestParams> context,
