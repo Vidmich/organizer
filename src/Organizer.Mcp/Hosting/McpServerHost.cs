@@ -197,10 +197,24 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
             .WithResources<OrganizerResources>()
             .WithRequestFilters(filters => filters
                 // Tools switched off in the settings are neither listed nor callable (IMcpToolPolicy).
+                // In the settings tree's order (a fixed order lets clients cache the list and keeps their prompt cache warm).
                 .AddListToolsFilter(next => async (request, ct) =>
                 {
                     ListToolsResult result = await next(request, ct).ConfigureAwait(false);
-                    result.Tools = result.Tools.Where(t => _policy.IsEnabled(t.Name)).ToList();
+                    result.Tools = result.Tools
+                        .Where(t => _policy.IsEnabled(t.Name))
+                        .OrderBy(t => McpToolCatalog.IndexOf(t.Name))
+                        .ThenBy(t => t.Name, StringComparer.Ordinal)
+                        .ToList();
+                    result.TimeToLive = ToolListTimeToLive;
+                    result.CacheScope = CacheScope.Public;
+                    return result;
+                })
+                .AddListResourceTemplatesFilter(next => async (request, ct) =>
+                {
+                    ListResourceTemplatesResult result = await next(request, ct).ConfigureAwait(false);
+                    result.TimeToLive = ResourceTemplatesTimeToLive; // fixed for the server's lifetime
+                    result.CacheScope = CacheScope.Public;
                     return result;
                 })
                 .AddCallToolFilter(next => async (request, ct) =>
@@ -259,6 +273,14 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
         return false;
     }
 
+    /// <summary>
+    /// How long a client may keep the tool list (2026-07-28 caching hints). Short, because switching
+    /// a tool on or off in the settings changes it; a switched-off tool is refused when called anyway.
+    /// </summary>
+    internal static readonly TimeSpan ToolListTimeToLive = TimeSpan.FromMinutes(1);
+
+    /// <summary>The resource templates never change while the server runs.</summary>
+    internal static readonly TimeSpan ResourceTemplatesTimeToLive = TimeSpan.FromHours(1);
     private const string ServerInstructions =
         "Organizer keeps projects, each with lists of type issues, tasks or notes, each list holding numbered items. " +
         "Address projects and lists by name and items by their id within a list (the default project is 'No project'). " +

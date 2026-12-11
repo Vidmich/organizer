@@ -4,6 +4,7 @@ using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Organizer.Core.Storage;
 using Organizer.Mcp.Hosting;
+using Organizer.Mcp.Tools;
 
 namespace Organizer.Mcp.Tests;
 
@@ -19,7 +20,8 @@ public class McpServerHostTests
 
         await using (var client = await server.ConnectAsync())
         {
-            client.ServerInfo.Name.Should().Be("organizer");
+            client.ServerInfo.Should().NotBeNull();
+            client.ServerInfo!.Name.Should().Be("organizer");
             client.ServerInfo.Version.Should().Be(McpAssembly.Version);
         }
 
@@ -112,16 +114,58 @@ public class McpServerHostTests
         json.RootElement.GetProperty("projects").GetInt32().Should().Be(1);
     }
 
-    [Fact]
-    public async Task Initialize_handshake_clients_are_served_too()
+    [Theory]
+    [InlineData(null, "2026-07-28")]
+    [InlineData("2025-11-25", "2025-11-25")]
+    [InlineData("2025-06-18", "2025-06-18")]
+    public async Task Clients_of_the_stateless_and_the_handshake_protocols_are_served(string? asked, string expected)
     {
         await using var server = await McpTestHost.StartAsync();
 
-        await using var client = await server.ConnectAsync("2025-06-18");
+        await using var client = await server.ConnectAsync(asked);
 
-        client.ServerInfo.Name.Should().Be("organizer");
-        JsonElement projects = await McpTestHost.CallAsync(client, "list_projects");
-        projects.GetArrayLength().Should().Be(1);
+        client.NegotiatedProtocolVersion.Should().Be(expected);
+        client.ServerInfo!.Name.Should().Be("organizer");
+        (await McpTestHost.CallAsync(client, "list_projects")).GetArrayLength().Should().Be(1);
+        (await client.ListToolsAsync()).Select(t => t.Name).Should().Equal(
+            McpToolCatalog.AllNames, "tools come in the settings tree's order, the same on every call");
+    }
+
+    [Fact]
+    public async Task A_2026_client_gets_discovery_and_caching_hints()
+    {
+        await using var server = await McpTestHost.StartAsync();
+
+        JsonElement discover = await RawCallAsync(server, "server/discover");
+        discover.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()).Should().Contain("2026-07-28");
+        discover.GetProperty("_meta").GetProperty("io.modelcontextprotocol/serverInfo").GetProperty("name").GetString().Should().Be("organizer");
+
+        JsonElement tools = await RawCallAsync(server, "tools/list");
+        tools.GetProperty("ttlMs").GetInt64().Should().Be((long)McpServerHost.ToolListTimeToLive.TotalMilliseconds);
+        tools.GetProperty("cacheScope").GetString().Should().Be("public");
+        tools.GetProperty("tools")[0].GetProperty("name").GetString().Should().Be("list_projects");
+
+        JsonElement templates = await RawCallAsync(server, "resources/templates/list");
+        templates.GetProperty("ttlMs").GetInt64().Should().Be((long)McpServerHost.ResourceTemplatesTimeToLive.TotalMilliseconds);
+        templates.GetProperty("cacheScope").GetString().Should().Be("public");
+    }
+
+    /// <summary>One stateless 2026-07-28 request, as a client without an SDK sends it: version and capabilities in <c>_meta</c>, no handshake.</summary>
+    private static async Task<JsonElement> RawCallAsync(McpTestHost server, string method)
+    {
+        string body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":{\"_meta\":{"
+            + "\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{},"
+            + "\"io.modelcontextprotocol/clientInfo\":{\"name\":\"raw\",\"version\":\"1\"}}}}";
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, server.McpUrl) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Mcp-Method", method);
+        using HttpResponseMessage response = await http.SendAsync(request);
+        string text = await response.Content.ReadAsStringAsync();
+        string json = text.Split('\n').Where(l => l.StartsWith("data:", StringComparison.Ordinal)).Select(l => l[5..].Trim()).DefaultIfEmpty(text).First();
+        return JsonDocument.Parse(json).RootElement.GetProperty("result").Clone();
     }
 
     [Fact]

@@ -110,4 +110,18 @@ public static class McpToolCatalog
     public static IReadOnlyList<string> AllNames { get; } = Groups.SelectMany(g => g.Tools).Select(t => t.Name).ToArray();
 
     public static bool Contains(string name) => AllNames.Contains(name, StringComparer.Ordinal);
+
+    /// <summary>Position of <paramref name="name"/> in <see cref="AllNames"/>; tools not in the catalog come last.</summary>
+    public static int IndexOf(string name)
+    {
+        for (int i = 0; i < AllNames.Count; i++)
+        {
+            if (AllNames[i].Equals(name, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return int.MaxValue;
+    }
 }

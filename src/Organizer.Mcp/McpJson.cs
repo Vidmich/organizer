@@ -46,7 +46,12 @@ internal static class McpJson
 
     private static JsonSerializerOptions Create()
     {
-        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions)
+        {
+            // The SDK's defaults write nulls since 2.4.1; the tools leave empty fields out (no "body": null in
+            // a summary), which keeps replies small. The context's own setting does not apply in a chain.
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        };
         options.TypeInfoResolverChain.Insert(0, McpJsonContext.Default);
         options.MakeReadOnly();
         return options;
