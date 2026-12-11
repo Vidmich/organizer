@@ -9,6 +9,7 @@
     <PackageVersion Include="ModelContextProtocol" Version="2.4.1" />
     <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.4.1" />
     <PackageVersion Include="ModelContextProtocol.Extensions.Apps" Version="2.4.1" />
+    <PackageVersion Include="ModelContextProtocol.Extensions.Skills" Version="2.4.1" />
 
     <!-- App -->
     <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.4.0" />

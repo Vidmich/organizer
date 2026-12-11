@@ -12,12 +12,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Extensions.Apps;
+using ModelContextProtocol.Extensions.Skills;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.History;
 using Organizer.Core.Settings;
 using Organizer.Mcp.Apps;
 using Organizer.Mcp.Resources;
+using Organizer.Mcp.Skills;
 using Organizer.Mcp.Tools;
 
 namespace Organizer.Mcp.Hosting;
@@ -207,6 +209,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
             .WithResources<OrganizerResources>()
             .WithResources<OrganizerApps>()
             .WithMcpApps()
+            .WithSkillPackages(OrganizerSkills.Packages)
             .WithRequestFilters(filters => filters
                 // Tools switched off in the settings are neither listed nor callable (IMcpToolPolicy).
                 // In the settings tree's order (a fixed order lets clients cache the list and keeps their prompt cache warm).
@@ -308,6 +311,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
         "list_/get_/create_/update_/delete_milestone and _task (tasks may belong to a milestone), list_/get_/create_/update_/delete_note (a note list is like a file-system folder: notes are its files and list_/create_/update_/delete_note_folder manage its sub-folders, addressed by path such as 'Recipes/Sweet'), " +
         "and list_/create_/rename_/delete_issue_list, _task_list, _note_list for the lists themselves. " +
         "get_issue_history and get_task_history (tasks and milestones) show who changed an item when and how. " +
+        "The server also offers skills (skills/list) with workflows for keeping items in sync while working on them, triage, milestone planning and release notes. " +
         "search looks across everything; move_item moves any item to another list. Item bodies are Markdown.";
 
     /// <summary>Body of <c>GET /health</c>.</summary>
