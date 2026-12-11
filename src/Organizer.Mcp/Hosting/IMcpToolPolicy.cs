@@ -8,6 +8,16 @@ namespace Organizer.Mcp.Hosting;
 public interface IMcpToolPolicy
 {
     bool IsEnabled(string toolName);
+
+    /// <summary>
+    /// Raised when tools were switched on or off, so the server can tell connected clients to
+    /// fetch the tool list again (<c>notifications/tools/list_changed</c>). A fixed policy never raises it.
+    /// </summary>
+    event EventHandler? Changed
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary><see cref="IMcpToolPolicy"/> over a fixed set of disabled tool names (tests, command-line hosts); everything else is enabled.</summary>

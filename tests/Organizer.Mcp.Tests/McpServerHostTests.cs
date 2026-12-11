@@ -139,6 +139,7 @@ public class McpServerHostTests
         JsonElement discover = await RawCallAsync(server, "server/discover");
         discover.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()).Should().Contain("2026-07-28");
         discover.GetProperty("_meta").GetProperty("io.modelcontextprotocol/serverInfo").GetProperty("name").GetString().Should().Be("organizer");
+        discover.GetProperty("capabilities").GetProperty("tools").GetProperty("listChanged").GetBoolean().Should().BeTrue("clients may listen for tools switched on or off");
 
         JsonElement tools = await RawCallAsync(server, "tools/list");
         tools.GetProperty("ttlMs").GetInt64().Should().Be((long)McpServerHost.ToolListTimeToLive.TotalMilliseconds);
@@ -218,9 +219,65 @@ public class McpServerHostTests
         }
     }
 
+    [Fact]
+    public async Task Clients_listening_for_tool_list_changes_are_told_when_tools_are_switched()
+    {
+        using var folder = new TempDataFolder();
+        var repository = new OrganizerRepository(folder.NewStore());
+        await repository.LoadAsync();
+        var policy = new TogglePolicy([]);
+        await using var host = new McpServerHost(new FixedRepositoryAccessor(repository), policy: policy);
+        int port = McpTestHost.FreePort();
+        await host.StartAsync(port);
+
+        // A 2026-07-28 client opts in on one long-lived subscriptions/listen request.
+        string body = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"subscriptions/listen\",\"params\":{\"notifications\":{\"toolsListChanged\":true},"
+            + "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}";
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, McpEndpoint.UrlFor(port)) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.Add("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.Add("Mcp-Method", "subscriptions/listen");
+        using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        using var reader = new StreamReader(await response.Content.ReadAsStreamAsync());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+
+        async Task<JsonElement> NextMessageAsync()
+        {
+            while (await reader.ReadLineAsync(timeout.Token) is { } line)
+            {
+                if (line.StartsWith("data:", StringComparison.Ordinal) && line.Length > 5)
+                {
+                    return JsonDocument.Parse(line[5..]).RootElement.Clone();
+                }
+            }
+
+            throw new EndOfStreamException("The listen stream ended.");
+        }
+
+        JsonElement ack = await NextMessageAsync();
+        ack.GetProperty("method").GetString().Should().Be("notifications/subscriptions/acknowledged");
+        ack.GetProperty("params").GetProperty("notifications").GetProperty("toolsListChanged").GetBoolean().Should().BeTrue();
+
+        policy.Disable("delete_project"); // as when the user switches a tool off in the settings
+
+        JsonElement changed = await NextMessageAsync();
+        changed.GetProperty("method").GetString().Should().Be("notifications/tools/list_changed");
+        changed.GetProperty("params").GetProperty("_meta").GetProperty("io.modelcontextprotocol/subscriptionId").ToString().Should().Be("7");
+    }
+
     /// <summary>A policy over a live set, so a test can flip tools while the server runs.</summary>
     private sealed class TogglePolicy(HashSet<string> disabled) : IMcpToolPolicy
     {
+        public event EventHandler? Changed;
+
         public bool IsEnabled(string toolName) => !disabled.Contains(toolName);
+
+        public void Disable(string toolName)
+        {
+            disabled.Add(toolName);
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 }

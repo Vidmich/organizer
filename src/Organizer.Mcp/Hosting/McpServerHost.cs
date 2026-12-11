@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 using Organizer.Core.History;
 using Organizer.Core.Settings;
 using Organizer.Mcp.Resources;
@@ -40,6 +41,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
     private readonly ILoggerFactory _loggers;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ToolListChanges _toolChanges = new();
     private WebApplication? _app;
     private McpServerStatus _status = McpServerStatus.Stopped(AppSettings.DefaultMcpPort);
 
@@ -49,6 +51,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
         _policy = policy ?? FixedToolPolicy.All;
         _loggers = loggers ?? NullLoggerFactory.Instance;
         _logger = _loggers.CreateLogger<McpServerHost>();
+        _policy.Changed += OnPolicyChanged;
     }
 
     /// <summary>Version reported to clients and by <c>/health</c>.</summary>
@@ -128,9 +131,13 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _policy.Changed -= OnPolicyChanged;
         await StopAsync().ConfigureAwait(false);
         _gate.Dispose();
     }
+
+    /// <summary>Tools were switched on or off: listening clients are told to fetch the list again (see <see cref="ToolListChanges"/>).</summary>
+    private void OnPolicyChanged(object? sender, EventArgs e) => _toolChanges.Publish();
 
     private async Task StopCoreAsync(CancellationToken ct)
     {
@@ -191,6 +198,7 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
             {
                 o.ServerInfo = new Implementation { Name = McpAssembly.ServerName, Title = "Organizer", Version = Version };
                 o.ServerInstructions = ServerInstructions;
+                o.Handlers.SubscriptionsListenHandler = _toolChanges.ListenAsync;
             })
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<OrganizerTools>(McpJson.Options)
