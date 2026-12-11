@@ -6,6 +6,8 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- The app publishes trimmed: analyze this assembly for trim-unsafe code at build time. -->
     <IsTrimmable>true</IsTrimmable>
+    <!-- MCP Apps (ModelContextProtocol.Extensions.Apps) is marked experimental by the SDK. -->
+    <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
   </ItemGroup>
 
   <ItemGroup>
@@ -28,6 +31,8 @@
   <ItemGroup>
     <!-- Embedded so the trimmer applies it whenever this assembly is part of a trimmed app; see the file. -->
     <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
+    <!-- The MCP Apps pages (OrganizerApps), served as ui:// resources. -->
+    <EmbeddedResource Include="Apps\*.html" LogicalName="Organizer.Mcp.Apps.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

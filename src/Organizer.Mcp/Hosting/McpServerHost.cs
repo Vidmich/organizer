@@ -11,10 +11,12 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.History;
 using Organizer.Core.Settings;
+using Organizer.Mcp.Apps;
 using Organizer.Mcp.Resources;
 using Organizer.Mcp.Tools;
 
@@ -203,6 +205,8 @@ public sealed class McpServerHost : IMcpServerHost, IAsyncDisposable
             .WithHttpTransport(o => o.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<OrganizerTools>(McpJson.Options)
             .WithResources<OrganizerResources>()
+            .WithResources<OrganizerApps>()
+            .WithMcpApps()
             .WithRequestFilters(filters => filters
                 // Tools switched off in the settings are neither listed nor callable (IMcpToolPolicy).
                 // In the settings tree's order (a fixed order lets clients cache the list and keeps their prompt cache warm).

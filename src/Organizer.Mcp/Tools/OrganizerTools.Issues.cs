@@ -1,11 +1,13 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Search;
 using Organizer.Core.Storage;
+using Organizer.Mcp.Apps;
 
 namespace Organizer.Mcp.Tools;
 
@@ -70,6 +72,7 @@ public sealed partial class OrganizerTools
         return Page(issues, project.Trim(), list?.Trim(), "issue", includeBody, limit, offset);
     }
 
+    [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
     [McpServerTool(Name = "get_issue", Title = "Get issue", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one issue with all of its fields, its Markdown body and the path of its file.")]
     public ItemInfo GetIssue(

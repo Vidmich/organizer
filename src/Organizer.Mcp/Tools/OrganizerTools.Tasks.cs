@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
+using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Organizer.Core.Model;
 using Organizer.Core.Storage;
+using Organizer.Mcp.Apps;
 
 namespace Organizer.Mcp.Tools;
 
@@ -36,6 +38,7 @@ public sealed partial class OrganizerTools
         return Page(milestones, project.Trim(), list?.Trim(), "milestone", includeBody, limit, offset);
     }
 
+    [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
     [McpServerTool(Name = "get_milestone", Title = "Get milestone", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one milestone with its fields, task counts, Markdown body and file path. Use list_tasks with milestone: id for its tasks.")]
     public ItemInfo GetMilestone(
@@ -155,6 +158,7 @@ public sealed partial class OrganizerTools
         return Page(tasks, project.Trim(), list?.Trim(), "task", includeBody, limit, offset);
     }
 
+    [McpAppUi(ResourceUri = OrganizerApps.ItemCardUri)]
     [McpServerTool(Name = "get_task", Title = "Get task", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Returns one task with all of its fields (parent = its milestone), its Markdown body and the path of its file.")]
     public ItemInfo GetTask(
