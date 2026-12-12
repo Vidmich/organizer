@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizer tasks</title>
+<!--
+  Organizer's MCP App for list_tasks: the tasks grouped by milestone, with progress, and checkboxes
+  that mark them done through update_task. Milestone titles come from list_milestones.
+-->
+<style>
+/*@include app-core.css*/
+.group { margin-top: 10px; }
+.group h2 { font-size: 13px; margin: 0 0 4px; display: flex; gap: 8px; align-items: baseline; font-weight: 600; }
+.group h2 .muted { font-weight: 400; font-size: 12px; }
+.group .bar { margin-bottom: 4px; }
+.task { display: flex; gap: 8px; align-items: center; padding: 3px 2px; border-radius: 4px; }
+.task:hover { background: var(--color-background-secondary); }
+.task.done .title { text-decoration: line-through; opacity: .6; }
+.task.saving { opacity: .55; }
+.task .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task .meta { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.overdue { color: #dc2626; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page" id="page"><div class="where">Loading…</div></div>
+<script>
+/*@include app-core.js*/
+const { el, dot } = App;
+let input = {};       // the tool's arguments (project, list, milestone, ...)
+let page = null;      // the ItemPage the tool returned
+let milestones = new Map(); // id -> title, per list
+let note = { text: "", error: false };
+const saving = new Set();
+
+async function show(result) {
+  const data = App.data(result);
+  if (!data || !Array.isArray(data.items)) {
+    note = { text: App.text(result) || "The tool returned no tasks.", error: true };
+    render();
+    return;
+  }
+  page = data;
+  note = { text: "", error: false };
+  render();
+  // Milestone titles for the group headers (the tasks only carry the milestone's id).
+  const lists = [...new Set(page.items.filter(t => t.parent).map(t => t.list))];
+  for (const list of lists) {
+    try {
+      const result = await App.callTool("list_milestones", { project: page.project, list });
+      for (const m of result.items || []) milestones.set(`${list}/${m.id}`, m);
+    } catch { /* the groups keep their numbers */ }
+  }
+  if (lists.length) render();
+}
+
+function render() {
+  const root = document.getElementById("page");
+  if (!page) { root.replaceChildren(el("div", { class: "note error" }, note.text)); return; }
+  const groups = new Map();
+  for (const task of page.items) {
+    const key = task.parent ? `${task.list}/${task.parent}` : `${task.list}/`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(task);
+  }
+  const done = page.items.filter(t => t.done).length;
+  root.replaceChildren(...[
+    el("div", { class: "where" }, el("span", { class: "kind" }, "tasks"), page.list ? `${page.project} / ${page.list}` : `${page.project} (all task lists)`,
+       el("span", null, `· ${done} of ${page.items.length} done` + (page.items.length < page.total ? ` (showing ${page.items.length} of ${page.total})` : ""))),
+    ...[...groups.entries()].sort(([a], [b]) => (a.endsWith("/") ? 1 : 0) - (b.endsWith("/") ? 1 : 0)).map(([key, tasks]) => group(key, tasks)),
+    page.items.length === 0 ? el("div", { class: "muted" }, "No tasks match.") : null,
+    el("div", { class: "note" + (note.error ? " error" : "") }, note.text),
+  ].filter(Boolean)); // replaceChildren would show a null as text
+}
+
+function group(key, tasks) {
+  const [list, parent] = [key.slice(0, key.lastIndexOf("/")), key.slice(key.lastIndexOf("/") + 1)];
+  const milestone = parent ? milestones.get(key) : null;
+  const name = parent ? (milestone ? milestone.title : `Milestone #${parent}`) : "Unscheduled";
+  const done = tasks.filter(t => t.done).length;
+  return el("div", { class: "group" },
+    el("h2", null, name, parent ? el("span", { class: "num" }, `#${parent}`) : null,
+       el("span", { class: "muted" }, `${done}/${tasks.length} done` + (milestone && milestone.due ? ` · due ${milestone.due}` : "") + (page.list ? "" : ` · ${list}`))),
+    el("div", { class: "bar" }, el("span", { style: `width:${tasks.length ? Math.round(100 * done / tasks.length) : 0}%` })),
+    ...tasks.map(task));
+}
+
+function task(t) {
+  const key = `${t.list}/${t.id}`;
+  const box = el("input", { type: "checkbox", "aria-label": `Done: ${t.title}`, disabled: saving.has(key), onchange: (e) => setDone(t, e.target.checked) });
+  box.checked = !!t.done;
+  const overdue = !t.done && t.due && t.due < new Date().toISOString().slice(0, 10);
+  return el("label", { class: "task" + (t.done ? " done" : "") + (saving.has(key) ? " saving" : "") },
+    box,
+    el("span", { class: "title", title: t.title }, t.title || "(no title)"),
+    el("span", { class: "meta" },
+      ...(t.tags || []).map(tag => el("span", { class: "chip" }, `#${tag}`)),
+      t.due ? el("span", { class: overdue ? "overdue" : null, title: overdue ? "Overdue" : "Due" }, t.due) : null,
+      t.priority ? dot(App.priorityColors[t.priority]) : null,
+      el("span", { class: "num" }, `#${t.id}`)));
+}
+
+// Done goes through the server's tool; the box changes at once and goes back on an error.
+async function setDone(t, done) {
+  const key = `${t.list}/${t.id}`;
+  t.done = done;
+  saving.add(key);
+  note = { text: "Saving…", error: false };
+  render();
+  try {
+    const updated = await App.callTool("update_task", { project: t.project, list: t.list, id: t.id, done });
+    Object.assign(t, { done: updated.done, updated: updated.updated });
+    note = { text: `#${t.id} is ${updated.done ? "done" : "not done"} now.`, error: false };
+  } catch (error) {
+    t.done = !done;
+    note = { text: error.message || "Not saved.", error: true };
+  }
+  saving.delete(key);
+  render();
+}
+
+App.start({ onInput: (args) => { input = args; }, onResult: show }, { name: "organizer-task-list", version: "1.0.0" });
+</script>
+</body>
+</html>

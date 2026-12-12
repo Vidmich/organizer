@@ -5,207 +5,93 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Organizer item</title>
 <!--
-  Organizer's MCP App (io.modelcontextprotocol/ui, protocol 2026-01-26) for get_issue, get_task and
-  get_milestone: shows the item the tool returned as a card, and changes its status (issues) or
-  done state (tasks, milestones) through the server's own tools. Self-contained: no external
-  scripts, styles or connections; colours follow the host's theme variables.
+  Organizer's MCP App for get_issue, get_task and get_milestone: the item as a card, with its status
+  (issues) or done state (tasks, milestones) changed through the server's own tools.
 -->
 <style>
-  :root {
-    color-scheme: light dark;
-    --color-background-primary: light-dark(#ffffff, #1f1f1f);
-    --color-background-secondary: light-dark(#f4f4f5, #2a2a2a);
-    --color-text-primary: light-dark(#18181b, #f4f4f5);
-    --color-text-secondary: light-dark(#52525b, #a1a1aa);
-    --color-border-primary: light-dark(#e4e4e7, #3f3f46);
-    --font-sans: system-ui, "Segoe UI", sans-serif;
-    --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    --border-radius-md: 8px;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; background: transparent; }
-  body { font: 14px/1.45 var(--font-sans); color: var(--color-text-primary); }
-  .card { padding: 14px 16px; background: var(--color-background-primary); border-radius: var(--border-radius-md); }
-  .where { color: var(--color-text-secondary); font-size: 12px; display: flex; gap: 8px; align-items: center; }
-  .kind { padding: 0 8px; border-radius: 10px; background: var(--color-background-secondary); font-weight: 600; }
-  h1 { font-size: 18px; margin: 4px 0 10px; font-weight: 600; }
-  h1 .num { color: var(--color-text-secondary); font-weight: 400; margin-right: 6px; }
-  .done h1 .title { text-decoration: line-through; opacity: .6; }
-  .fields { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
-  .field { display: flex; gap: 6px; align-items: center; color: var(--color-text-secondary); }
-  select, input[type=checkbox] { font: inherit; color: inherit; }
-  select { padding: 2px 6px; border-radius: 6px; border: 1px solid var(--color-border-primary); background: var(--color-background-secondary); }
-  .chip { padding: 0 8px; border-radius: 10px; border: 1px solid var(--color-border-primary); font-size: 12px; color: var(--color-text-secondary); }
-  .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-  .body { white-space: pre-wrap; font-family: var(--font-mono); font-size: 12.5px; padding: 10px; border-radius: 6px;
-          background: var(--color-background-secondary); max-height: 320px; overflow: auto; margin: 0; }
-  .body:empty { display: none; }
-  .note { color: var(--color-text-secondary); font-size: 12px; margin-top: 8px; min-height: 1em; }
-  .error { color: #dc2626; }
-  button.link { border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
+/*@include app-core.css*/
+.done h1 .title { text-decoration: line-through; opacity: .6; }
+.fields { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 10px; }
+.field { display: flex; gap: 6px; align-items: center; color: var(--color-text-secondary); }
 </style>
 </head>
 <body>
-<div class="card" id="card"><div class="where">Loading…</div></div>
+<div class="page" id="card"><div class="where">Loading…</div></div>
 <script>
-"use strict";
+/*@include app-core.js*/
+const { el, dot } = App;
 const STATUSES = ["planned", "open", "in-progress", "resolved", "closed", "archived"];
-const STATUS_COLORS = { planned: "#38bdf8", open: "#22c55e", "in-progress": "#f59e0b", resolved: "#8b5cf6", closed: "#6b7280", archived: "#a8a29e" };
-const PRIORITY_COLORS = { low: "#60a5fa", medium: "#94a3b8", high: "#fb923c", critical: "#ef4444" };
-
-// ---- JSON-RPC with the host over postMessage (only the parent window is listened to)
-let nextId = 1;
-const pending = new Map();
-const post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
-const request = (method, params) => new Promise((resolve, reject) => {
-  const id = nextId++;
-  pending.set(id, { resolve, reject });
-  post({ id, method, params });
-});
-const notify = (method, params) => post({ method, params });
-
-let item = null;        // the item as the tool returned it (ItemInfo)
+let item = null;
 let busy = false;
-let note = "";
+let note = { text: "", error: false };
 
-window.addEventListener("message", (event) => {
-  if (event.source !== window.parent) return;
-  const m = event.data;
-  if (!m || m.jsonrpc !== "2.0") return;
-  if (m.method === undefined && m.id !== undefined) {
-    const waiting = pending.get(m.id);
-    if (!waiting) return;
-    pending.delete(m.id);
-    m.error ? waiting.reject(m.error) : waiting.resolve(m.result);
-    return;
-  }
-  switch (m.method) {
-    case "ui/notifications/tool-result": showResult(m.params); break;
-    case "ui/notifications/tool-cancelled": setNote("The call was cancelled.", true); break;
-    case "ui/notifications/host-context-changed": applyContext(m.params); break;
-    case "ui/resource-teardown": post({ id: m.id, result: {} }); break;
-  }
-});
-
-// ---- theme: the host's variables override the fallbacks above
-function applyContext(context) {
-  if (!context) return;
-  if (context.theme) document.documentElement.style.colorScheme = context.theme;
-  const variables = context.styles && context.styles.variables;
-  if (variables) for (const [name, value] of Object.entries(variables)) if (value) document.documentElement.style.setProperty(name, value);
-}
-
-// ---- the item
-function parseItem(result) {
-  if (!result || result.isError) return null;
-  if (result.structuredContent && result.structuredContent.kind) return result.structuredContent;
-  const text = (result.content || []).filter(c => c.type === "text").map(c => c.text).join("");
-  try { return JSON.parse(text); } catch { return null; }
-}
-
-function showResult(result) {
-  const parsed = parseItem(result);
-  if (!parsed) {
-    const text = (result && result.content || []).map(c => c.text || "").join(" ");
-    setNote(text || "The tool returned no item.", true);
+function show(result) {
+  const parsed = App.data(result);
+  if (!parsed || !parsed.kind) {
+    note = { text: App.text(result) || "The tool returned no item.", error: true };
+    if (!item) document.getElementById("card").replaceChildren(el("div", { class: "note error" }, note.text));
     return;
   }
   item = parsed;
-  note = ""; // a new result: the last item's note no longer applies
+  note = { text: "", error: false }; // a new result: the last item's note no longer applies
   render();
 }
 
-function setNote(text, error) {
-  note = text;
-  const element = document.getElementById("note");
-  if (element) {
-    element.textContent = text;
-    element.className = "note" + (error ? " error" : "");
-  } else {
-    document.getElementById("card").replaceChildren(el("div", { class: "note" + (error ? " error" : "") }, text));
-  }
-}
-
-const el = (tag, attrs, ...children) => {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else if (v !== undefined && v !== null) e.setAttribute(k, v);
-  }
-  for (const child of children.flat()) if (child !== null && child !== undefined) e.append(child);
-  return e;
-};
-
 function render() {
   const card = document.getElementById("card");
-  card.replaceChildren();
-  card.className = "card" + (item.done ? " done" : "");
-  card.append(
+  card.className = "page" + (item.done ? " done" : "");
+  card.replaceChildren(
     el("div", { class: "where" }, el("span", { class: "kind" }, item.kind), `${item.project} / ${item.list}`,
        el("button", { class: "link", title: "Open the item in the Organizer app", onclick: openInOrganizer }, "Open in Organizer")),
     el("h1", null, el("span", { class: "num" }, `#${item.id}`), el("span", { class: "title" }, item.title || "(no title)")),
     el("div", { class: "fields" }, ...fields()),
     el("pre", { class: "body" }, item.body || ""),
-    el("div", { class: "note", id: "note" }, note));
+    el("div", { class: "note" + (note.error ? " error" : "") }, note.text));
 }
 
 function fields() {
   const result = [];
   if (item.kind === "issue") {
-    const select = el("select", { "aria-label": "Status", onchange: (e) => change("set_issue_status", { status: e.target.value }) },
-      ...STATUSES.map(s => el("option", s === item.status ? { value: s, selected: "" } : { value: s }, s)));
-    select.disabled = busy;
-    result.push(el("label", { class: "field" }, el("span", { class: "dot", style: `background:${STATUS_COLORS[item.status] || "#888"}` }), select));
+    const select = el("select", { "aria-label": "Status", disabled: busy, onchange: (e) => change("set_issue_status", { status: e.target.value }) },
+      ...STATUSES.map(s => el("option", { value: s, selected: s === item.status }, s)));
+    result.push(el("label", { class: "field" }, dot(App.statusColors[item.status]), select));
   } else if (item.kind === "task" || item.kind === "milestone") {
-    const box = el("input", { type: "checkbox", "aria-label": "Done", onchange: (e) => change(item.kind === "task" ? "update_task" : "update_milestone", { done: e.target.checked }) });
+    const followsTasks = item.kind === "milestone" && (item.taskCount || 0) > 0;
+    const box = el("input", { type: "checkbox", "aria-label": "Done", disabled: busy || followsTasks,
+      onchange: (e) => change(item.kind === "task" ? "update_task" : "update_milestone", { done: e.target.checked }) });
     box.checked = !!item.done;
-    box.disabled = busy || (item.kind === "milestone" && (item.taskCount || 0) > 0);
-    result.push(el("label", { class: "field", title: box.disabled && !busy ? "Follows its tasks" : "" }, box, "Done"));
+    result.push(el("label", { class: "field", title: followsTasks ? "Follows its tasks" : null }, box, "Done"));
     if (item.kind === "milestone" && item.taskCount) result.push(el("span", { class: "field" }, `${item.doneTaskCount || 0}/${item.taskCount} tasks done`));
     if (item.due) result.push(el("span", { class: "field" }, `Due ${item.due}`));
   }
-  if (item.priority) result.push(el("span", { class: "field" }, el("span", { class: "dot", style: `background:${PRIORITY_COLORS[item.priority] || "#888"}` }), item.priority));
+  if (item.priority) result.push(el("span", { class: "field" }, dot(App.priorityColors[item.priority]), item.priority));
   for (const label of item.labels || []) result.push(el("span", { class: "chip" }, label));
   for (const tag of item.tags || []) result.push(el("span", { class: "chip" }, `#${tag}`));
   return result;
 }
 
-// ---- changes go through the server's tools (the host forwards tools/call)
+// Changes go through the server's tools (the host forwards tools/call).
 async function change(tool, args) {
-  busy = true; note = "Saving…"; render();
+  busy = true; note = { text: "Saving…", error: false }; render();
   try {
-    const result = await request("tools/call", { name: tool, arguments: { project: item.project, list: item.list, id: item.id, ...args } });
-    const updated = parseItem(result);
-    if (updated) { item = { ...item, ...updated, body: item.body }; note = "Saved."; }
-    else note = ((result && result.content) || []).map(c => c.text || "").join(" ") || "Not saved.";
+    const updated = await App.callTool(tool, { project: item.project, list: item.list, id: item.id, ...args });
+    item = { ...item, ...updated, body: item.body };
+    note = { text: "Saved.", error: false };
   } catch (error) {
-    note = (error && error.message) || "Not saved.";
+    note = { text: error.message || "Not saved.", error: true };
   }
   busy = false; render();
-  if (note !== "Saved.") document.getElementById("note").className = "note error";
 }
 
 async function openInOrganizer() {
-  const url = `organizer://${encodeURIComponent(item.project)}/${encodeURIComponent(item.list)}/${item.id}`;
-  try { await request("ui/open-link", { url }); }
-  catch { setNote(`This client does not open links. The item's link: ${url}`, false); }
+  if (!(await App.openLink(App.link(item)))) {
+    note = { text: `This client does not open links. The item's link: ${App.link(item)}`, error: false };
+    render();
+  }
 }
 
-// ---- handshake, then report the size whenever it changes
-(async () => {
-  try {
-    const init = await request("ui/initialize", {
-      appInfo: { name: "organizer-item-card", version: "1.0.0" },
-      appCapabilities: { availableDisplayModes: ["inline"] },
-      protocolVersion: "2026-01-26",
-    });
-    applyContext(init && init.hostContext);
-  } finally {
-    notify("ui/notifications/initialized", {});
-  }
-  const report = () => notify("ui/notifications/size-changed", { height: Math.ceil(document.documentElement.getBoundingClientRect().height) });
-  new ResizeObserver(report).observe(document.body);
-  report();
-})();
+App.start({ onResult: show, onCancelled: () => { note = { text: "The call was cancelled.", error: true }; if (item) render(); } },
+  { name: "organizer-item-card", version: "1.1.0" });
 </script>
 </body>
 </html>

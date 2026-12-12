@@ -32,8 +32,8 @@
   <ItemGroup>
     <!-- Embedded so the trimmer applies it whenever this assembly is part of a trimmed app; see the file. -->
     <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
-    <!-- The MCP Apps pages (OrganizerApps), served as ui:// resources. -->
-    <EmbeddedResource Include="Apps\*.html" LogicalName="Organizer.Mcp.Apps.%(Filename)%(Extension)" />
+    <!-- The MCP Apps pages and their shared script and style (OrganizerApps), served as ui:// resources. -->
+    <EmbeddedResource Include="Apps\*.html;Apps\*.js;Apps\*.css" LogicalName="Organizer.Mcp.Apps.%(Filename)%(Extension)" />
     <!-- The built-in Agent Skills (OrganizerSkills): one folder per skill with its SKILL.md. -->
     <EmbeddedResource Include="Skills\**\*.md" LogicalName="Organizer.Mcp.Skills/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

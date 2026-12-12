@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizer history</title>
+<!--
+  Organizer's MCP App for get_issue_history and get_task_history: the versions of an item, newest
+  first, with what changed in each; a version opens to show its body as a line diff against the
+  version before it (the bodies are fetched on demand through the same tool with includeBodies).
+-->
+<style>
+/*@include app-core.css*/
+.version { border-top: 1px solid var(--color-border-primary); padding: 6px 2px; cursor: pointer; }
+.version:first-of-type { border-top: 0; }
+.version .head { display: flex; gap: 8px; align-items: baseline; }
+.version .head .when { margin-left: auto; font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.version ul { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--color-text-secondary); }
+.version .why { font-size: 12px; font-style: italic; color: var(--color-text-secondary); }
+.version.open { background: var(--color-background-secondary); border-radius: 6px; }
+.diff { white-space: pre-wrap; font-family: var(--font-mono); font-size: 12px; margin: 6px 0 2px; padding: 8px; border-radius: 6px;
+        background: var(--color-background-primary); max-height: 280px; overflow: auto; }
+.diff .add { background: rgba(34, 197, 94, .18); display: block; }
+.diff .del { background: rgba(239, 68, 68, .18); display: block; text-decoration: line-through; opacity: .8; }
+.diff .same { display: block; color: var(--color-text-secondary); }
+</style>
+</head>
+<body>
+<div class="page" id="page"><div class="where">Loading…</div></div>
+<script>
+/*@include app-core.js*/
+const { el } = App;
+const FIELD_NAMES = { kind: "Type" };
+let input = {};          // project, list, id
+let page = null;         // the HistoryPage the tool returned
+let bodies = null;       // version index -> body, once fetched
+let openIndex = -1;
+let note = { text: "", error: false };
+
+const BY = { app: " in the app", mcp: " by an AI assistant", outside: " outside Organizer" };
+function header(v) {
+  if (v.unrecorded) return v.kind === "recorded" ? "Current version" : "Changed outside Organizer";
+  const by = BY[v.source] || "";
+  switch (v.kind) {
+    case "recorded": return "Version from before history was kept";
+    case "created": return "Created" + by;
+    case "moved": return "Moved" + by;
+    case "restored": return "Earlier version restored" + by;
+    default: return v.source === "outside" ? "Changed outside Organizer" : "Edited" + by;
+  }
+}
+const fieldName = (f) => FIELD_NAMES[f] || f.charAt(0).toUpperCase() + f.slice(1);
+const changeLine = (c) => `${fieldName(c.field)}: ${c.from ?? "none"} → ${c.to ?? "none"}`;
+
+function show(result) {
+  const data = App.data(result);
+  if (!data || !Array.isArray(data.versions)) {
+    note = { text: App.text(result) || "The tool returned no history.", error: true };
+    render();
+    return;
+  }
+  page = data;
+  bodies = data.versions.every(v => typeof v.body === "string") ? data.versions.map(v => v.body) : null;
+  openIndex = -1;
+  note = { text: "", error: false };
+  render();
+}
+
+function render() {
+  const root = document.getElementById("page");
+  if (!page) { root.replaceChildren(el("div", { class: "note error" }, note.text)); return; }
+  root.replaceChildren(
+    el("div", { class: "where" }, el("span", { class: "kind" }, "history"), `${page.project} / ${page.list}`,
+       el("span", null, `· ${page.total} version${page.total === 1 ? "" : "s"}` + (page.versions.length < page.total ? ` (showing ${page.versions.length})` : ""))),
+    el("h1", null, el("span", { class: "num" }, `#${page.id}`), page.title || "(no title)"),
+    ...page.versions.map((v, i) => version(v, i)),
+    el("div", { class: "note" + (note.error ? " error" : "") }, note.text || "Click a version to see its body and what changed in it."));
+}
+
+function version(v, i) {
+  const changes = (v.changes || []).map(changeLine);
+  if (v.bodyChanged) changes.push("Body edited");
+  return el("div", { class: "version" + (i === openIndex ? " open" : ""), onclick: () => toggle(i) },
+    el("div", { class: "head" }, el("strong", null, header(v)), el("span", { class: "when", title: new Date(v.at).toLocaleString() }, App.ago(v.at))),
+    changes.length ? el("ul", null, ...changes.map(c => el("li", null, c))) : null,
+    v.unrecorded ? el("div", { class: "why" }, v.kind === "recorded" ? "History starts with the next change." : "The file changed while Organizer did not see it; the next change records this version.") : null,
+    i === openIndex ? detail(i) : null);
+}
+
+function detail(i) {
+  if (!bodies) return el("div", { class: "muted small" }, "Loading the bodies…");
+  const older = i + 1 < bodies.length ? bodies[i + 1] : null;
+  return el("div", { class: "diff", onclick: (e) => e.stopPropagation() },
+    ...(older === null ? lines(bodies[i]).map(l => el("span", { class: "same" }, l || " ")) : diff(lines(older), lines(bodies[i]))));
+}
+
+const lines = (text) => (text || "").replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
+
+/** A line diff (longest common subsequence); large bodies are shown whole instead. */
+function diff(a, b) {
+  if (a.length * b.length > 400000) return b.map(l => el("span", { class: "same" }, l || " "));
+  const n = a.length, m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let x = n - 1; x >= 0; x--) for (let y = m - 1; y >= 0; y--)
+    lcs[x][y] = a[x] === b[y] ? lcs[x + 1][y + 1] + 1 : Math.max(lcs[x + 1][y], lcs[x][y + 1]);
+  const out = [];
+  let x = 0, y = 0;
+  while (x < n && y < m) {
+    if (a[x] === b[y]) { out.push(el("span", { class: "same" }, a[x] || " ")); x++; y++; }
+    else if (lcs[x + 1][y] >= lcs[x][y + 1]) out.push(el("span", { class: "del" }, a[x++] || " "));
+    else out.push(el("span", { class: "add" }, b[y++] || " "));
+  }
+  while (x < n) out.push(el("span", { class: "del" }, a[x++] || " "));
+  while (y < m) out.push(el("span", { class: "add" }, b[y++] || " "));
+  return out;
+}
+
+async function toggle(i) {
+  openIndex = openIndex === i ? -1 : i;
+  render();
+  if (openIndex >= 0 && !bodies) await loadBodies();
+}
+
+// The bodies come from the same history tool, asked for them this time.
+async function loadBodies() {
+  const tool = App.context().toolInfo && App.context().toolInfo.tool && App.context().toolInfo.tool.name;
+  const args = { project: input.project || page.project, list: input.list || page.list, id: input.id || page.id, includeBodies: true, limit: page.versions.length };
+  const tools = tool ? [tool] : ["get_issue_history", "get_task_history"];
+  for (const name of tools) {
+    try {
+      const full = await App.callTool(name, args);
+      bodies = full.versions.map(v => v.body || "");
+      note = { text: "", error: false };
+      render();
+      return;
+    } catch (error) {
+      note = { text: error.message || "The bodies could not be loaded.", error: true };
+    }
+  }
+  render();
+}
+
+App.start({ onInput: (args) => { input = args; }, onResult: show }, { name: "organizer-item-history", version: "1.0.0" });
+</script>
+</body>
+</html>

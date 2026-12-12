@@ -115,6 +115,7 @@ public sealed partial class OrganizerTools
 
     // ---------------------------------------------------------------- tasks
 
+    [McpAppUi(ResourceUri = OrganizerApps.TaskListUri)]
     [McpServerTool(UseStructuredContent = true, Name = "list_tasks", Title = "List tasks", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the tasks of a project — of one task list, or of every task list when list is omitted — in display order, optionally filtered by milestone and fields, as a page. Milestones themselves are listed by list_milestones.")]
     public ItemPage ListTasks(

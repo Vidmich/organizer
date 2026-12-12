@@ -1,0 +1,35 @@
+/* Shared look of Organizer's MCP App pages, inlined into each page when it is served (see OrganizerApps).
+   The host's theme variables override these fallbacks. */
+:root {
+  color-scheme: light dark;
+  --color-background-primary: light-dark(#ffffff, #1f1f1f);
+  --color-background-secondary: light-dark(#f4f4f5, #2a2a2a);
+  --color-text-primary: light-dark(#18181b, #f4f4f5);
+  --color-text-secondary: light-dark(#52525b, #a1a1aa);
+  --color-border-primary: light-dark(#e4e4e7, #3f3f46);
+  --font-sans: system-ui, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --border-radius-md: 8px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body { font: 14px/1.45 var(--font-sans); color: var(--color-text-primary); }
+.page { padding: 14px 16px; background: var(--color-background-primary); border-radius: var(--border-radius-md); }
+.where { color: var(--color-text-secondary); font-size: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.kind { padding: 0 8px; border-radius: 10px; background: var(--color-background-secondary); font-weight: 600; }
+h1 { font-size: 18px; margin: 4px 0 10px; font-weight: 600; }
+h1 .num, .num { color: var(--color-text-secondary); font-weight: 400; }
+h1 .num { margin-right: 6px; }
+.muted { color: var(--color-text-secondary); }
+.small { font-size: 12px; }
+.chip { padding: 0 8px; border-radius: 10px; border: 1px solid var(--color-border-primary); font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+.note { color: var(--color-text-secondary); font-size: 12px; margin-top: 8px; min-height: 1em; }
+.error { color: #dc2626; }
+button.link { border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; font: inherit; }
+select { font: inherit; color: inherit; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--color-border-primary); background: var(--color-background-secondary); }
+pre.body { white-space: pre-wrap; font-family: var(--font-mono); font-size: 12.5px; padding: 10px; border-radius: 6px;
+           background: var(--color-background-secondary); max-height: 320px; overflow: auto; margin: 0; }
+pre.body:empty { display: none; }
+.bar { height: 6px; border-radius: 3px; background: var(--color-background-secondary); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: #22c55e; }

@@ -14,6 +14,7 @@ namespace Organizer.Mcp.Tools;
 /// <summary>Issues: list, search, get, create, update, set status, delete. The status change is its own tool so it can be permitted separately.</summary>
 public sealed partial class OrganizerTools
 {
+    [McpAppUi(ResourceUri = OrganizerApps.IssueBoardUri)]
     [McpServerTool(UseStructuredContent = true, Name = "list_issues", Title = "List issues", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Lists the issues of a project — of one issue list, or of every issue list when list is omitted — in display order, optionally filtered, as a page (total, offset, limit, items). Bodies are left out unless includeBody is true.")]
     public ItemPage ListIssues(

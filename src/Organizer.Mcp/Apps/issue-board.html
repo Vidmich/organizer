@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Organizer issues</title>
+<!--
+  Organizer's MCP App for list_issues: the issues on a board, one column per status as in the app.
+  Dragging a card to another column changes its status through set_issue_status.
+-->
+<style>
+/*@include app-core.css*/
+.board { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.column { flex: 1 0 150px; min-width: 150px; border-radius: 8px; padding: 6px; background: var(--color-background-secondary); border: 2px solid transparent; }
+.column.target { border-color: #3b82f6; }
+.column h2 { font-size: 12px; margin: 2px 4px 6px; display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.column h2 .count { margin-left: auto; color: var(--color-text-secondary); font-weight: 400; }
+.cards { display: flex; flex-direction: column; gap: 6px; min-height: 28px; }
+.card { background: var(--color-background-primary); border: 1px solid var(--color-border-primary); border-left-width: 4px;
+        border-radius: 6px; padding: 6px 8px; cursor: grab; font-size: 13px; }
+.card.saving { opacity: .55; }
+.card .top { display: flex; gap: 6px; }
+.card .top .num { margin-left: auto; font-size: 11px; }
+.card .chips { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+</style>
+</head>
+<body>
+<div class="page" id="page"><div class="where">Loading…</div></div>
+<script>
+/*@include app-core.js*/
+const { el, dot } = App;
+const COLUMNS = ["planned", "open", "in-progress", "resolved", "closed"];
+let page = null;      // the ItemPage the tool returned
+let note = { text: "", error: false };
+let dragged = null;   // the issue being dragged
+const saving = new Set();
+
+function show(result) {
+  const data = App.data(result);
+  if (!data || !Array.isArray(data.items)) {
+    note = { text: App.text(result) || "The tool returned no issues.", error: true };
+    render();
+    return;
+  }
+  page = data;
+  note = { text: "", error: false };
+  render();
+}
+
+function render() {
+  const root = document.getElementById("page");
+  if (!page) { root.replaceChildren(el("div", { class: "note error" }, note.text)); return; }
+  const items = page.items;
+  const columns = items.some(i => i.status === "archived") ? [...COLUMNS, "archived"] : COLUMNS;
+  root.replaceChildren(
+    el("div", { class: "where" }, el("span", { class: "kind" }, "issues"), page.list ? `${page.project} / ${page.list}` : `${page.project} (all issue lists)`,
+       items.length < page.total ? el("span", null, `· showing ${items.length} of ${page.total}`) : el("span", null, `· ${page.total}`)),
+    el("div", { class: "board" }, ...columns.map(status => column(status, items.filter(i => i.status === status)))),
+    el("div", { class: "note" + (note.error ? " error" : "") }, note.text || "Drag a card to another column to change its status."));
+}
+
+function column(status, issues) {
+  const box = el("div", { class: "column",
+    ondragover: (e) => { if (dragged && dragged.status !== status) { e.preventDefault(); box.classList.add("target"); } },
+    ondragleave: () => box.classList.remove("target"),
+    ondrop: (e) => { e.preventDefault(); box.classList.remove("target"); if (dragged) move(dragged, status); } },
+    el("h2", null, dot(App.statusColors[status]), status, el("span", { class: "count" }, String(issues.length))),
+    el("div", { class: "cards" }, ...issues.map(card)));
+  return box;
+}
+
+function card(issue) {
+  const key = `${issue.list}/${issue.id}`;
+  return el("div", { class: "card" + (saving.has(key) ? " saving" : ""), draggable: "true",
+      style: `border-left-color:${App.priorityColors[issue.priority] || "#888"}`,
+      title: `${issue.priority || ""} priority · double-click to open in Organizer`,
+      ondragstart: (e) => { dragged = issue; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", key); },
+      ondragend: () => { dragged = null; },
+      ondblclick: () => open(issue) },
+    el("div", { class: "top" }, el("span", null, issue.title || "(no title)"), el("span", { class: "num" }, `#${issue.id}`)),
+    (issue.labels || []).length || (issue.tags || []).length
+      ? el("div", { class: "chips" }, ...(issue.labels || []).map(l => el("span", { class: "chip" }, l)), ...(issue.tags || []).map(t => el("span", { class: "chip" }, `#${t}`)))
+      : null,
+    page.list ? null : el("div", { class: "muted small" }, issue.list));
+}
+
+// The status changes through the server's tool; the card moves at once and goes back on an error.
+async function move(issue, status) {
+  const previous = issue.status;
+  const key = `${issue.list}/${issue.id}`;
+  issue.status = status;
+  saving.add(key);
+  note = { text: `Moving #${issue.id} to ${status}…`, error: false };
+  render();
+  try {
+    const updated = await App.callTool("set_issue_status", { project: issue.project, list: issue.list, id: issue.id, status });
+    Object.assign(issue, { status: updated.status, updated: updated.updated });
+    note = { text: `#${issue.id} is ${updated.status} now.`, error: false };
+  } catch (error) {
+    issue.status = previous;
+    note = { text: error.message || "Not saved.", error: true };
+  }
+  saving.delete(key);
+  render();
+}
+
+async function open(issue) {
+  if (!(await App.openLink(App.link(issue)))) {
+    note = { text: `This client does not open links. The issue's link: ${App.link(issue)}`, error: false };
+    render();
+  }
+}
+
+App.start({ onResult: show }, { name: "organizer-issue-board", version: "1.0.0" });
+</script>
+</body>
+</html>
